@@ -32,6 +32,53 @@ export class AmbientAudio {
     this._raw = fetch(this.musicUrl)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`music ${r.status}`))))
       .catch(() => null);
+
+    // Leaving the tab (switching tabs, minimising, locking the phone, moving to
+    // another app) freezes the render loop and stops the music; coming back
+    // resumes the piano from where it left off.
+    this._hideTimer = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this._suspendForHiddenTab();
+      else this._resumeFromHiddenTab();
+    });
+  }
+
+  _suspendForHiddenTab() {
+    if (!this.ctx || !this.started) return;
+    window.clearTimeout(this._hideTimer);
+    // quick fade so the cut is silent, then suspend the whole audio context
+    if (this.enabled) this._fadeMaster(0.0001, 0.08);
+    this._hideTimer = window.setTimeout(() => {
+      if (!document.hidden || !this.ctx) return;
+      if (this.ctx.state === 'running') {
+        try {
+          const p = this.ctx.suspend();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {
+          /* already suspended or closed */
+        }
+      }
+    }, 120);
+  }
+
+  _resumeFromHiddenTab() {
+    window.clearTimeout(this._hideTimer);
+    if (!this.ctx || !this.started || !this.enabled) return;
+    const back = () => {
+      if (document.hidden || !this.enabled || !this.ctx) return;
+      this._fadeMaster(MASTER_LEVEL, 0.6);
+    };
+    if (this.ctx.state === 'suspended') {
+      try {
+        const p = this.ctx.resume();
+        if (p && typeof p.then === 'function') p.then(back).catch(() => {});
+        else back();
+      } catch {
+        /* ignore */
+      }
+    } else {
+      back();
+    }
   }
 
   _makeReverb(ctx, seconds = 3.4) {

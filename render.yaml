@@ -16,6 +16,9 @@ services:
       - path: /audio/*
         name: Cache-Control
         value: public, max-age=604800
+      - path: /og-card.jpg
+        name: Cache-Control
+        value: public, max-age=86400
       - path: /favicon.svg
         name: Cache-Control
         value: public, max-age=86400

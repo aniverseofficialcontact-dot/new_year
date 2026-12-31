@@ -208,9 +208,16 @@ single-page rewrite to `index.html`.
   `AudioBufferSourceNode` with `loop = true`, so when the last note ends the track
   restarts from the top with no gap. Gentle fade-ins keep the entrances smooth, soft
   synthesised firework thumps are layered on top, **M** mutes/unmutes instantly, and
-  **Watch again** restarts the music from the beginning. Browsers only allow sound
-  after a gesture, so playback begins when the cover is clicked and the countdown
-  ends.
+  **Watch again** restarts the music from the beginning. Leaving the tab (switching
+  tabs, minimising, locking the phone or moving to another app) suspends the audio
+  context so the music stops completely in the background, and picks up where it left
+  off when the tab is visible again. Browsers only allow sound after a gesture, so
+  playback begins when the cover is clicked and the countdown ends.
+- **Social preview card** — `index.html` carries Open Graph and Twitter Card tags plus a
+  canonical URL pointing at `https://new-year-w9xh.onrender.com/`, with a 1200 × 630
+  card image (`public/og-card.jpg`) showing the glowing red spider-lily heart beside the
+  title, so links shared to WhatsApp, Telegram, X, Discord, iMessage and similar show a
+  rich preview. Update the URL in those tags if the site moves to another host.
 
 ```
 index.html            static shell (canvas, wash, grain, lines, chrome, cover, rotate gate, end card, boot, toast)
@@ -224,6 +231,7 @@ src/core/utils.js     math helpers, seeded RNG, noise, Hermite camera tracks
 src/core/gfx.js       procedural textures, sky, points / glow / petal primitives
 src/core/audio.js     looping piano soundtrack (gapless AudioBuffer loop) + firework bursts
 public/audio/         snowman-piano.mp3 — the background music track
+public/og-card.jpg    social preview image (red heart card)
 src/scenes/HeartScene.js       the 5,736-lily heart
 src/scenes/GardenScene.js      garden path + meadow
 src/scenes/BlueFlowerScene.js  blue flower and its reflection
