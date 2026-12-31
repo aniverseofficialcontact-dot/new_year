@@ -18,6 +18,12 @@ import {
   makePointsMaterial,
   buildPoints,
 } from '../core/gfx.js';
+import {
+  lilyPadGeometry,
+  lilyPadMaterial,
+  lotusBudGeometry,
+  lotusBudMaterial,
+} from '../core/pbr.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Chapters 05–07 — The Lanterns, Midnight, The Wish
@@ -693,9 +699,81 @@ class Fireworks {
   }
 }
 
+// ── volumetric moonbeams over the lake ───────────────────────────────────────
+const LAKE_SHAFT_FRAG = /* glsl */ `
+  precision highp float;
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uSeed;
+  uniform vec3 uColor;
+  varying vec2 vUv;
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+  }
+  void main() {
+    float v = vUv.y; // 1 = source up by the moon, 0 = far down
+    float across = vUv.x - 0.5;
+    float sway = sin(v * 2.0 + uSeed * 5.0 + uTime * 0.09) * 0.03;
+    float width = 0.13 + 0.3 * (1.0 - v);
+    float edge = smoothstep(width, width * 0.18, abs(across + sway));
+    float fade = smoothstep(0.0, 0.7, v) * smoothstep(1.0, 0.9, v);
+    float streak = 0.55 + 0.45 * sin(vUv.x * 29.0 + uSeed * 15.0 + sin(v * 3.0 + uTime * 0.16) * 1.3);
+    float dust = 0.74 + 0.26 * vnoise(vec2(vUv.x * 8.0 + uSeed * 3.0, v * 5.0 - uTime * 0.12));
+    float a = edge * fade * streak * dust;
+    gl_FragColor = vec4(uColor * a * uOpacity, 1.0);
+  }
+`;
+
+// ── golden embers / fireflies drifting up over the water ─────────────────────
+const LAKE_EMBER_VERT = /* glsl */ `
+  attribute vec3 aColor;
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aSpeed;
+  attribute float aSway;
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uHeight;
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    float life = fract(aPhase + uTime * aSpeed);
+    vec3 p = position;
+    p.y += life * (3.6 + aSway * 3.2);
+    p.x += sin(uTime * 0.55 + aPhase * 31.0) * 0.7 * aSway + sin(life * 7.0 + aPhase * 11.0) * 0.3;
+    p.z += cos(uTime * 0.48 + aPhase * 19.0) * 0.6 * aSway + life * 1.6;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float size = aSize * uPixelRatio * (uHeight / 900.0) * (210.0 / max(-mv.z, 1.0));
+    gl_PointSize = clamp(size, 1.0, 48.0);
+    vColor = aColor;
+    vAlpha = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.6, 1.0, life));
+    vAlpha *= 0.72 + 0.28 * sin(uTime * (1.6 + aSway) + aPhase * 40.0);
+  }
+`;
+const LAKE_EMBER_FRAG = /* glsl */ `
+  precision highp float;
+  uniform sampler2D uTexture;
+  uniform float uOpacity;
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    vec4 tex = texture2D(uTexture, gl_PointCoord);
+    if (tex.a < 0.004) discard;
+    gl_FragColor = vec4(vColor * tex.rgb, tex.a * vAlpha * uOpacity);
+  }
+`;
+
 // ── main scene ───────────────────────────────────────────────────────────────
 export class LakeScene {
-  constructor({ aspect, lowPower = false, friends = 6 } = {}) {
+  constructor({ aspect, lowPower = false, friends = 6, envMap = null } = {}) {
     this.three = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, aspect, 0.1, 2200);
     this.aspect = aspect;
@@ -923,6 +1001,7 @@ export class LakeScene {
       });
       const body = new THREE.Mesh(lanternGeo, mat);
       body.renderOrder = 7;
+      body.castShadow = true; // casts a soft moon shadow onto the pads below
       group.add(body);
 
       // thin dark caps make it read as a paper lantern
@@ -1021,6 +1100,217 @@ export class LakeScene {
       this.bokeh.push(sp);
       this.three.add(sp);
     }
+
+    // ── volumetric moonbeams falling across the water ──
+    this.shafts = [];
+    const shaftGeo = new THREE.PlaneGeometry(1, 1);
+    shaftGeo.translate(0, 0.5, 0);
+    const shaftDefs = [
+      [24, 27, -52, 10, 42, 0.3, 0.6],
+      [14, 25, -70, 9, 40, 1.4, 2.1],
+      [30, 29, -84, 11, 46, 2.4, 3.5],
+      [6, 23, -98, 10, 44, 0.8, 4.8],
+    ];
+    const shaftCount = lowPower ? 2 : shaftDefs.length;
+    for (let i = 0; i < shaftCount; i++) {
+      const [x, y, z, w, h, yaw, seed] = shaftDefs[i];
+      for (let k = 0; k < 2; k++) {
+        const mat = new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uOpacity: { value: 0 },
+            uSeed: { value: seed + k * 2.9 },
+            uColor: { value: new THREE.Vector3(0.55, 0.56, 0.98) },
+          },
+          vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+          `,
+          fragmentShader: LAKE_SHAFT_FRAG,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(shaftGeo, mat);
+        mesh.position.set(x, y, z);
+        mesh.scale.set(w, h, 1);
+        mesh.rotation.set(0, yaw + k * Math.PI * 0.5, -0.26);
+        mesh.renderOrder = 3;
+        mesh.frustumCulled = false;
+        mesh.userData = { base: (0.085 + 0.028 * (i % 3)) * (k === 0 ? 1 : 0.8), phase: seed * 1.6 + k };
+        this.three.add(mesh);
+        this.shafts.push(mesh);
+      }
+    }
+
+    // ── PBR lily pads, lotus buds and their soft moon shadows ──
+    this.moonLight = new THREE.DirectionalLight(0xc9d4ff, 2.15);
+    this.moonLight.position.set(20, 19, -14);
+    this.moonLight.target.position.set(0, 0, -12);
+    this.moonLight.castShadow = true;
+    const sm = lowPower ? 512 : 1024;
+    this.moonLight.shadow.mapSize.set(sm, sm);
+    const sc = this.moonLight.shadow.camera;
+    sc.left = -30;
+    sc.right = 30;
+    sc.top = 30;
+    sc.bottom = -32;
+    sc.near = 1;
+    sc.far = 90;
+    this.moonLight.shadow.bias = -0.0006;
+    this.moonLight.shadow.normalBias = 0.04;
+    this.three.add(this.moonLight, this.moonLight.target);
+    this.hemi = new THREE.HemisphereLight(0x8f9cff, 0x2a1420, 0.85);
+    this.three.add(this.hemi);
+
+    this.padMat = lilyPadMaterial({ envMap, color: 0xfff2e2, envMapIntensity: 0.9 });
+    const padGeo = lilyPadGeometry(lowPower ? 26 : 36, lowPower ? 7 : 9);
+    const padList = [];
+    const lr = makeRng(414);
+    for (let i = 0; i < this.lanterns.length; i++) {
+      const L = this.lanterns[i];
+      const per = lowPower ? 1 : 2;
+      for (let k = 0; k < per; k++) {
+        const a = lr.next() * TWO_PI;
+        const rad = 1.35 + lr.next() * 1.5;
+        padList.push({
+          x: L.baseX + Math.cos(a) * rad,
+          z: L.baseZ + Math.sin(a) * rad,
+          s: 0.34 + Math.pow(lr.next(), 1.2) * 0.42,
+          rot: lr.next() * TWO_PI,
+          ph: lr.next() * TWO_PI,
+          x0: 0,
+          z0: 0,
+        });
+      }
+    }
+    // a few loose pads drifting between the lanterns
+    for (let i = 0; i < (lowPower ? 4 : 8); i++) {
+      padList.push({
+        x: -14 + lr.next() * 28,
+        z: -2 - lr.next() * 28,
+        s: 0.28 + lr.next() * 0.34,
+        rot: lr.next() * TWO_PI,
+        ph: lr.next() * TWO_PI,
+        x0: 0,
+        z0: 0,
+      });
+    }
+    this.pads = new THREE.InstancedMesh(padGeo, this.padMat, padList.length);
+    this.pads.receiveShadow = true;
+    this.pads.frustumCulled = false;
+    this.padData = padList;
+    this.pads.renderOrder = 0;
+    this._padDummy = new THREE.Object3D();
+    this._layoutPads(0);
+    this.three.add(this.pads);
+
+    this.budMat = lotusBudMaterial({ envMap, color: 0xffe4cf, emissive: 0x3a1c10, emissiveIntensity: 0.5 });
+    this.stemPbrMat = new THREE.MeshStandardMaterial({
+      color: 0x213a2e,
+      roughness: 0.74,
+      metalness: 0.0,
+      envMap,
+      envMapIntensity: 0.7,
+      transparent: true,
+      opacity: 1,
+    });
+    this.buds = [];
+    const budGeo = lotusBudGeometry();
+    const budSpots = [
+      [4.1, -9.3, 0.55],
+      [8.4, -15.6, 0.82],
+      [-6.9, -10.8, 0.62],
+      [-2.0, -18.4, 0.9],
+      [11.8, -21.2, 0.7],
+    ];
+    const budCount = lowPower ? 2 : budSpots.length;
+    for (let i = 0; i < budCount; i++) {
+      const [x, z, h] = budSpots[i];
+      const group = new THREE.Group();
+      group.position.set(x, 0.02, z);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, h, 7), this.stemPbrMat);
+      stem.position.y = h / 2;
+      stem.castShadow = true;
+      const bud = new THREE.Mesh(budGeo, this.budMat);
+      const bs = 1.15 + (i % 3) * 0.2;
+      bud.scale.set(bs * 0.72, bs, bs * 0.72);
+      bud.position.y = h + 0.02;
+      bud.rotation.y = i * 1.3;
+      bud.castShadow = true;
+      group.add(stem, bud);
+      this.three.add(group);
+      this.buds.push({ group, bud, stem, baseX: x, baseZ: z, phase: i * 1.9 + 0.3 });
+    }
+
+    // ── golden embers drifting up off the water ──
+    const er = makeRng(1337);
+    const emberCount = lowPower ? 55 : 110;
+    const ep = [];
+    const ec = [];
+    const es = [];
+    const eph = [];
+    const esp = [];
+    const esw = [];
+    const emberCols = [
+      [2.1, 1.15, 0.45],
+      [2.2, 0.75, 0.35],
+      [2.0, 1.5, 0.9],
+      [1.7, 0.6, 0.75],
+      [1.1, 0.8, 2.0],
+    ];
+    for (let i = 0; i < emberCount; i++) {
+      ep.push(-20 + er.next() * 40, 0.35 + er.next() * 2.0, -30 + er.next() * 36);
+      const c = emberCols[er.int(0, emberCols.length - 1)];
+      const b = 0.35 + er.next() * 0.6;
+      ec.push(c[0] * b, c[1] * b, c[2] * b);
+      es.push(0.55 + Math.pow(er.next(), 1.7) * 1.5);
+      eph.push(er.next());
+      esp.push(0.028 + er.next() * 0.05);
+      esw.push(0.4 + er.next() * 1.1);
+    }
+    const eGeo = new THREE.BufferGeometry();
+    eGeo.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3));
+    eGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(ec, 3));
+    eGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(es, 1));
+    eGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(eph, 1));
+    eGeo.setAttribute('aSpeed', new THREE.Float32BufferAttribute(esp, 1));
+    eGeo.setAttribute('aSway', new THREE.Float32BufferAttribute(esw, 1));
+    this.emberMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 1 },
+        uPixelRatio: { value: 1 },
+        uHeight: { value: window.innerHeight },
+        uTexture: { value: sparkTexture() },
+      },
+      vertexShader: LAKE_EMBER_VERT,
+      fragmentShader: LAKE_EMBER_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.embers = new THREE.Points(eGeo, this.emberMat);
+    this.embers.frustumCulled = false;
+    this.embers.renderOrder = 10;
+    this.three.add(this.embers);
+  }
+
+  /** Re-place the instanced lily pads with a gentle bob/sway. */
+  _layoutPads(time) {
+    const d = this._padDummy;
+    const arr = this.padData;
+    for (let i = 0; i < arr.length; i++) {
+      const p = arr[i];
+      const drift = 0.16;
+      d.position.set(p.x + Math.sin(time * 0.22 + p.ph) * drift, 0.035 + Math.sin(time * 0.6 + p.ph) * 0.02, p.z + Math.cos(time * 0.19 + p.ph) * drift);
+      d.rotation.set(Math.sin(time * 0.5 + p.ph) * 0.035, p.rot + Math.sin(time * 0.12 + p.ph) * 0.12, Math.cos(time * 0.43 + p.ph) * 0.03);
+      d.scale.set(p.s, p.s, p.s);
+      d.updateMatrix();
+      this.pads.setMatrixAt(i, d.matrix);
+    }
+    this.pads.instanceMatrix.needsUpdate = true;
   }
 
   resize(aspect, pixelRatio = 1, csW = window.innerWidth, csH = window.innerHeight) {
@@ -1088,6 +1378,31 @@ export class LakeScene {
     this.moon.material.opacity = weight;
     this.moonHalo.material.opacity = 0.26 * weight * (0.9 + 0.1 * Math.sin(time * 0.45));
     for (const m of this.ridges) m.material.opacity = m.userData.baseOpacity * weight;
+
+    // moonbeams, PBR pads & buds, drifting embers
+    for (const m of this.shafts) {
+      m.material.uniforms.uTime.value = time;
+      m.material.uniforms.uOpacity.value = m.userData.base * weight * (0.72 + 0.28 * Math.sin(time * 0.21 + m.userData.phase));
+    }
+    this._layoutPads(time);
+    this.padMat.opacity = weight;
+    this.budMat.opacity = weight;
+    this.stemPbrMat.opacity = weight;
+    const showPbr = weight > 0.012;
+    this.pads.visible = showPbr;
+    this.moonLight.visible = showPbr;
+    this.hemi.visible = showPbr;
+    for (const b of this.buds) {
+      b.group.visible = showPbr;
+      b.group.position.x = b.baseX + Math.sin(time * 0.42 + b.phase) * 0.16;
+      b.group.position.z = b.baseZ + Math.cos(time * 0.36 + b.phase) * 0.14;
+      b.group.rotation.z = Math.sin(time * 0.5 + b.phase) * 0.055;
+      b.bud.rotation.y += dt * 0.05;
+    }
+    this.emberMat.uniforms.uTime.value = time;
+    this.emberMat.uniforms.uOpacity.value = weight;
+    this.emberMat.uniforms.uPixelRatio.value = pixelRatio || 1;
+    this.emberMat.uniforms.uHeight.value = viewH || window.innerHeight;
 
     // constellation — belongs to the friends chapter and dissolves as the
     // camera cranes up towards the fireworks. On very short landscape screens
@@ -1201,71 +1516,108 @@ export class LakeScene {
       sp.material.opacity = d.bo * weight * (0.75 + 0.25 * Math.sin(time * 0.8 + d.phase * 2));
     }
 
-    // ── camera: truck across the lake → crane up and pull far back → wide wish ──
+    // ── camera: low skim among the lanterns → drift & rise → quick crane up
+    //    as the first rockets climb → slow high arc through the fireworks →
+    //    pull far back for the wide wish ──
     const cx = track(su, [
-      [0.0, 2.8],
-      [0.2375, -2.1],
-      [0.33, -0.8],
-      [0.42, 0.7],
-      [0.55, -0.5],
-      [0.68, 0.5],
-      [0.82, -0.35],
-      [0.92, 0.2],
+      [0.0, 3.2],
+      [0.10, -1.6],
+      [0.16, 0.2],
+      [0.22, 1.6],
+      [0.30, -0.3],
+      [0.36, 0.9],
+      [0.46, -0.9],
+      [0.54, 0.4],
+      [0.60, 0.9],
+      [0.72, -0.6],
+      [0.86, 0.3],
       [1.0, 0.45],
     ]);
     const cy = track(su, [
-      [0.0, 2.05],
-      [0.2375, 2.4],
-      [0.32, 4.2],
-      [0.42, 6.6],
-      [0.52, 7.7],
-      [0.62, 8.4],
+      [0.0, 1.45],
+      [0.10, 1.7],
+      [0.16, 2.1],
+      [0.22, 3.0],
+      [0.30, 4.3],
+      [0.36, 6.0],
+      [0.46, 7.6],
+      [0.60, 8.7],
       [0.72, 9.1],
-      [0.82, 9.8],
-      [0.9, 10.2],
-      [1.0, 10.5],
+      [0.86, 9.9],
+      [1.0, 10.3],
     ]);
     const cz = track(su, [
-      [0.0, 17.4],
-      [0.2375, 13.8],
-      [0.32, 21.0],
-      [0.42, 26.8],
-      [0.52, 29.2],
-      [0.62, 31.4],
-      [0.72, 33.6],
-      [0.82, 35.8],
-      [0.9, 37.2],
-      [1.0, 37.8],
+      [0.0, 15.5],
+      [0.10, 10.6],
+      [0.16, 12.2],
+      [0.22, 17.0],
+      [0.30, 20.8],
+      [0.36, 24.2],
+      [0.46, 28.2],
+      [0.60, 31.0],
+      [0.72, 33.2],
+      [0.86, 35.6],
+      [1.0, 37.0],
     ]);
     const tx = track(su, [
-      [0.0, -1.3],
-      [0.2375, 1.1],
-      [0.42, 0.3],
-      [0.62, 0.0],
+      [0.0, -1.4],
+      [0.10, 1.0],
+      [0.22, 0.5],
+      [0.36, -0.2],
+      [0.46, 0.2],
+      [0.60, 0.0],
       [1.0, 0.0],
     ]);
     const ty = track(su, [
-      [0.0, 2.5],
-      [0.2375, 2.8],
-      [0.32, 7.6],
-      [0.42, 11.4],
-      [0.52, 12.8],
-      [0.62, 14.1],
+      [0.0, 2.1],
+      [0.10, 2.6],
+      [0.16, 3.2],
+      [0.22, 4.4],
+      [0.30, 7.0],
+      [0.36, 9.8],
+      [0.46, 12.0],
+      [0.54, 13.2],
+      [0.60, 14.0],
       [0.72, 15.0],
-      [0.82, 15.8],
-      [0.9, 16.3],
-      [1.0, 16.5],
+      [0.86, 15.8],
+      [1.0, 16.4],
     ]);
     const tz = track(su, [
-      [0.0, -40],
-      [0.2375, -46],
-      [0.32, -62],
-      [0.42, -73],
-      [0.52, -78],
-      [0.62, -82],
-      [0.72, -86],
-      [0.82, -90],
+      [0.0, -34],
+      [0.10, -42],
+      [0.16, -46],
+      [0.22, -54],
+      [0.30, -64],
+      [0.36, -72],
+      [0.46, -79],
+      [0.60, -83],
+      [0.72, -87],
+      [0.86, -91],
       [1.0, -93],
+    ]);
+    const fovK = track(su, [
+      [0.0, 46],
+      [0.10, 45],
+      [0.16, 49],
+      [0.22, 44],
+      [0.30, 40],
+      [0.36, 42],
+      [0.46, 40],
+      [0.72, 38],
+      [0.86, 40],
+      [1.0, 40],
+    ]);
+    const rollK = track(su, [
+      [0.0, 0.0],
+      [0.10, 0.03],
+      [0.16, -0.05],
+      [0.22, 0.0],
+      [0.30, -0.03],
+      [0.36, 0.03],
+      [0.46, 0.0],
+      [0.60, 0.015],
+      [0.72, 0.0],
+      [1.0, 0.0],
     ]);
 
     const zScale = aspect < 1.0 ? clamp(0.9 / aspect, 1, 1.55) : 1;
@@ -1283,8 +1635,13 @@ export class LakeScene {
     );
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.lookAt);
-    this.camera.rotateZ(Math.sin(time * 0.15 + 0.4) * 0.009 - pointer.x * 0.007 + (su > 0.38 && su < 0.66 ? Math.sin(time * 0.3) * 0.004 : 0));
-    const fov = lerp(48, 40, wide);
+    this.camera.rotateZ(
+      Math.sin(time * 0.15 + 0.4) * 0.009 -
+        pointer.x * 0.007 +
+        (su > 0.38 && su < 0.66 ? Math.sin(time * 0.3) * 0.004 : 0) +
+        rollK,
+    );
+    const fov = fovK + lerp(8, 0, wide);
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();

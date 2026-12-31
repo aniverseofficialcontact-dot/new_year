@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp, isLowPower, smoothstep } from './utils.js';
+import { PostFX } from './postfx.js';
+import { nightEnvironment } from './pbr.js';
 import { HeartScene } from '../scenes/HeartScene.js';
 import { GardenScene } from '../scenes/GardenScene.js';
 import { BlueFlowerScene } from '../scenes/BlueFlowerScene.js';
@@ -47,15 +49,25 @@ export class Stage {
     this.renderer.setClearColor(0x04030a, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
+    // soft shadows for the physically-based lily pads / lotus buds
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+
+    // procedural HDRI-style sky, prefiltered once for every PBR material
+    this.envMap = nightEnvironment(this.renderer);
 
     const aspect = this.cssW / this.cssH;
     this.scenes = {
       heart: new HeartScene({ aspect, lowPower: this.lowPower }),
-      garden: new GardenScene({ aspect, lowPower: this.lowPower }),
-      blue: new BlueFlowerScene({ aspect, lowPower: this.lowPower }),
-      lake: new LakeScene({ aspect, lowPower: this.lowPower }),
+      garden: new GardenScene({ aspect, lowPower: this.lowPower, envMap: this.envMap }),
+      blue: new BlueFlowerScene({ aspect, lowPower: this.lowPower, envMap: this.envMap }),
+      lake: new LakeScene({ aspect, lowPower: this.lowPower, envMap: this.envMap }),
     };
     if (this.scenes.lake) this.scenes.lake.audioBurst = onBurst || null;
+
+    // finishing pass: emissive bloom, colour grading, vignette and grain
+    this.postfx = new PostFX(this.renderer, { lowPower: this.lowPower });
+    this.postfx.resize(this.cssW, this.cssH, this.dpr);
 
     // intro → film → ended
     this.phase = 'intro';
@@ -106,6 +118,7 @@ export class Stage {
       const s = this.scenes[name];
       s.resize(aspect, this.dpr, w, h);
     }
+    if (this.postfx) this.postfx.resize(w, h, this.dpr);
     this.pointerRaw.x = 0;
     this.pointerRaw.y = 0;
   }
@@ -119,6 +132,7 @@ export class Stage {
       const s = this.scenes[name];
       if (s.resize) s.resize(this.cssW / this.cssH, this.dpr, this.cssW, this.cssH);
     }
+    if (this.postfx) this.postfx.resize(this.cssW, this.cssH, this.dpr);
   }
 
   /** Which worlds are on screen at film time `t`, with their weight and local progress. */
@@ -250,6 +264,8 @@ export class Stage {
       });
       this.renderer.render(st.scene.three, st.scene.camera);
     }
+    // bloom + colour grade on top of the finished frame
+    if (this.postfx) this.postfx.render(this.worldTime, states);
 
     // adaptive resolution: if the device struggles mid-film, lower the pixel ratio quietly
     this.fpsAccum += dtRaw;

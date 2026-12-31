@@ -13,6 +13,7 @@ import {
   glowTexture,
   sparkTexture,
   bokehTexture,
+  petalTexture,
   glowSprite,
   makePointsMaterial,
   buildPoints,
@@ -370,7 +371,8 @@ const LILY_VERT = /* glsl */ `
     float breathe = 0.5 + 0.5 * sin(uTime * 1.15 + ph + s * 2.4);
     p.x += breathe * 0.045 * s * s;
     p.y += sin(uTime * 0.9 + ph * 1.7 + s * 3.0) * 0.035 * s * s;
-    p.z *= 1.0 + 0.09 * uBeat * s + 0.035 * breathe * s;
+    p.z *= 1.0 + 0.125 * uBeat * s + 0.035 * breathe * s;
+    p.x += uBeat * 0.05 * s * s;
 
     vec3 world = aOffset + (aRight * p.x + aUp * p.y + aNormal * p.z) * aScale;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(world, 1.0);
@@ -414,8 +416,9 @@ const LILY_FRAG = /* glsl */ `
       col += tip * vein * 0.34 * smoothstep(0.08, 0.85, t);
 
       // flower breathing light
-      float pulse = 0.84 + 0.16 * sin(uTime * 2.0 + vPhase * 6.2831) + 0.2 * uBeat;
+      float pulse = 0.84 + 0.16 * sin(uTime * 2.0 + vPhase * 6.2831) + 0.27 * uBeat;
       col *= pulse * (0.82 + 0.42 * vGlow);
+      col += vec3(1.0, 0.38, 0.24) * uBeat * 0.16 * smoothstep(0.35, 0.95, t);
     } else {
       vec3 root = mix(deep, vTint * 0.5, 0.25);
       vec3 tip = mix(vTint, vec3(1.0, 0.85, 0.62), 0.62);
@@ -484,6 +487,75 @@ function squeeze(ph) {
   return g;
 }
 
+// soft ring used for the heartbeat shockwave
+function ringTexture() {
+  const s = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = s;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  g.addColorStop(0.0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.58, 'rgba(255,255,255,0)');
+  g.addColorStop(0.78, 'rgba(255,255,255,0.9)');
+  g.addColorStop(0.9, 'rgba(255,255,255,0.28)');
+  g.addColorStop(1.0, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// petals and sparks shed by the flowers; they lift off and dissolve on a loop
+const EMBER_VERT = /* glsl */ `
+  attribute vec3 aColor;
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aSpeed;
+  attribute float aSwirl;
+
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uHeight;
+  uniform float uBeat;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    float life = fract(aPhase + uTime * aSpeed);
+    vec3 p = position;
+    float rise = life * (5.2 + aSwirl * 5.2);
+    p.y += rise;
+    float ang = aPhase * 6.2831 + life * (1.1 + aSwirl * 2.6) + uTime * 0.16;
+    float rad = 0.8 + 2.7 * life + aSwirl * 0.9;
+    p.x += cos(ang) * rad + sin(uTime * 0.7 + aPhase * 9.0) * 0.32;
+    p.z += sin(ang) * rad * 0.55;
+
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = clamp(
+      aSize * uPixelRatio * (uHeight / 900.0) * (300.0 / max(-mv.z, 1.0)) * (1.0 - 0.4 * life),
+      1.0, 140.0
+    );
+    vColor = aColor * (0.78 + 0.5 * uBeat);
+    vAlpha = smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.52, 1.0, life));
+  }
+`;
+
+const EMBER_FRAG = /* glsl */ `
+  precision highp float;
+  uniform sampler2D uTexture;
+  uniform float uOpacity;
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    vec4 tex = texture2D(uTexture, gl_PointCoord);
+    if (tex.a < 0.004) discard;
+    gl_FragColor = vec4(vColor, tex.a * vAlpha * uOpacity);
+  }
+`;
+
 export class HeartScene {
   constructor({ aspect, lowPower = false }) {
     this.three = new THREE.Scene();
@@ -509,6 +581,17 @@ export class HeartScene {
     this.auraBlue.material.depthTest = false;
     this.auraBlue.renderOrder = -61;
     this.three.add(this.auraBlue);
+
+    // heartbeat shockwaves: two rings per beat (lub-dub) expanding behind the heart
+    const ringTex = ringTexture();
+    this.pulseRings = [0.12, 0.36].map((offset, i) => {
+      const sp = glowSprite(ringTex, i === 0 ? '#ff6a78' : '#ffb36e', 12, 0);
+      sp.position.set(0.1, -0.15, -2.4);
+      sp.material.depthTest = false;
+      sp.renderOrder = -59;
+      this.three.add(sp);
+      return { sp, offset };
+    });
 
     // dark velvet core
     const coreMat = new THREE.MeshBasicMaterial({
@@ -676,6 +759,60 @@ export class HeartScene {
     this.spores.renderOrder = 9;
     this.three.add(this.spores);
 
+    // embers: petals and sparks lifting off the lilies and dissolving upward
+    const er = makeRng(733);
+    const emberCount = lowPower ? 110 : 190;
+    const ePos = [];
+    const eCol = [];
+    const eSize = [];
+    const ePhase = [];
+    const eSpeed = [];
+    const eSwirl = [];
+    const emberCols = [
+      [2.0, 0.46, 0.4],
+      [2.1, 0.92, 0.48],
+      [1.9, 0.68, 0.8],
+      [1.8, 0.38, 0.56],
+      [2.2, 1.3, 1.05],
+    ];
+    for (let i = 0; i < emberCount; i++) {
+      const k = er.int(0, count - 1);
+      ePos.push(grown.ax[k] * 0.94, grown.ay[k] * 0.94, grown.az[k] * 0.85 + 0.3);
+      const c = emberCols[er.int(0, emberCols.length - 1)];
+      const b = 0.42 + 0.62 * er.next();
+      eCol.push(c[0] * b, c[1] * b, c[2] * b);
+      eSize.push(0.85 + 2.6 * Math.pow(er.next(), 2.2));
+      ePhase.push(er.next());
+      eSpeed.push(0.03 + 0.055 * er.next());
+      eSwirl.push(er.next());
+    }
+    const eGeo = new THREE.BufferGeometry();
+    eGeo.setAttribute('position', new THREE.Float32BufferAttribute(ePos, 3));
+    eGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(eCol, 3));
+    eGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(eSize, 1));
+    eGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(ePhase, 1));
+    eGeo.setAttribute('aSpeed', new THREE.Float32BufferAttribute(eSpeed, 1));
+    eGeo.setAttribute('aSwirl', new THREE.Float32BufferAttribute(eSwirl, 1));
+    this.emberMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+        uHeight: { value: window.innerHeight },
+        uOpacity: { value: 1 },
+        uBeat: { value: 0 },
+        uTexture: { value: petalTexture() },
+      },
+      vertexShader: EMBER_VERT,
+      fragmentShader: EMBER_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.embers = new THREE.Points(eGeo, this.emberMat);
+    this.embers.frustumCulled = false;
+    this.embers.renderOrder = 7;
+    this.three.add(this.embers);
+
     // large out-of-focus bokeh for depth
     this.bokeh = [];
     const br = makeRng(99);
@@ -709,13 +846,59 @@ export class HeartScene {
     this.sky.resize(aspect);
   }
 
-  update({ time, dt, u, weight, pointer, active }) {
+  update({ time, dt, u, weight, pointer, active, viewH, pixelRatio }) {
     this.smoothU = active ? damp(this.smoothU, u, 4.0, dt) : u;
     const su = clamp(this.smoothU, 0, 1);
     const aspect = this.aspect;
     const wide = smoothstep(0.82, 1.6, aspect);
-    const zScale = aspect < 1.0 ? clamp(0.95 / aspect, 1, 2.25) : 1;
-    const fov = lerp(42, 38, wide);
+    const zScale = aspect < 1.0 ? clamp(0.95 / aspect, 1, 1.9) : 1;
+
+    // ── camera choreography: far orbit → fast push → low close pass → high pull-back → sweep → rush into the core ──
+    const az = track(su, [
+      [0.0, -0.55],
+      [0.18, -0.72],
+      [0.36, 0.62],
+      [0.5, 0.22],
+      [0.64, -0.52],
+      [0.82, 0.8],
+      [1.0, 0.3],
+    ]);
+    const rad = track(su, [
+      [0.0, 18.4],
+      [0.18, 12.8],
+      [0.36, 9.6],
+      [0.5, 8.6],
+      [0.64, 17.0],
+      [0.82, 11.2],
+      [1.0, 6.9],
+    ]);
+    const oy = track(su, [
+      [0.0, 1.7],
+      [0.18, 0.4],
+      [0.36, 1.0],
+      [0.5, -1.3],
+      [0.64, 3.1],
+      [0.82, 0.9],
+      [1.0, 0.1],
+    ]);
+    const fovK = track(su, [
+      [0.0, 42],
+      [0.18, 40],
+      [0.36, 34],
+      [0.5, 39],
+      [0.64, 46],
+      [0.82, 39],
+      [1.0, 49],
+    ]);
+    const rollK = track(su, [
+      [0.0, 0.0],
+      [0.36, -0.04],
+      [0.5, 0.035],
+      [0.64, 0.0],
+      [0.82, -0.045],
+      [1.0, 0.0],
+    ]);
+    const fov = fovK + lerp(6, 0, wide);
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
@@ -729,14 +912,32 @@ export class HeartScene {
     this.coreMat.opacity = weight;
     this.sporeMat.uniforms.uTime.value = time;
     this.sporeMat.uniforms.uOpacity.value = 0.8 * weight;
-    this.auraRed.material.opacity = (0.24 + 0.15 * beat) * weight;
+    this.auraRed.material.opacity = (0.26 + 0.2 * beat) * weight;
     this.auraBlue.material.opacity = 0.3 * weight;
-    this.auraRed.scale.setScalar(23 + beat * 1.8);
+    this.auraRed.scale.setScalar(23 + beat * 2.3);
     this.sky.update(time, weight, dt);
+    this.sky.flash([1.0, 0.22, 0.3], 0.13 * beat * weight);
 
-    const sBeat = 1 + 0.028 * beat;
-    this.heart.scale.set(sBeat, sBeat * (1 + 0.012 * beat), sBeat);
-    this.heart.rotation.y = Math.sin(time * 0.19) * 0.085 + su * 0.12;
+    // embers lifting off the flowers
+    this.emberMat.uniforms.uTime.value = time;
+    this.emberMat.uniforms.uBeat.value = beat;
+    this.emberMat.uniforms.uOpacity.value = weight;
+    this.emberMat.uniforms.uPixelRatio.value = pixelRatio || 1;
+    this.emberMat.uniforms.uHeight.value = viewH || window.innerHeight;
+
+    // two shockwave rings per beat, expanding from the silhouette
+    const beatPh = ((time % 1) + 1) % 1;
+    for (const r of this.pulseRings) {
+      const age = (((beatPh - r.offset) % 1) + 1) % 1;
+      const grow = 1 - Math.exp(-age * 8.0);
+      const fade = Math.exp(-age * 5.4) * (1 - smoothstep(0.72, 1.0, age));
+      r.sp.scale.setScalar(11 + grow * 14 + beat * 0.8);
+      r.sp.material.opacity = 0.44 * fade * weight;
+    }
+
+    const sBeat = 1 + 0.032 * beat;
+    this.heart.scale.set(sBeat, sBeat * (1 + 0.014 * beat), sBeat);
+    this.heart.rotation.y = Math.sin(time * 0.19) * 0.08 + Math.sin(az) * 0.22;
     this.heart.rotation.z = Math.sin(time * 0.23 + 1) * 0.016;
     this.heart.position.y = Math.sin(time * 0.6) * 0.08;
     // tiny reaction to mouse: leans toward the pointer
@@ -750,40 +951,26 @@ export class HeartScene {
       sp.material.opacity = d.baseOpacity * (0.75 + 0.25 * Math.sin(time * 0.9 + d.phase * 2)) * weight;
     }
 
-    // ── cinematic orbit: wide left → sweep right → push in low ──
-    const ox = track(su, [
-      [0.0, -0.55],
-      [0.32, 0.95],
-      [0.68, 2.35],
-      [1.0, 1.45],
-    ]);
-    const oy = track(su, [
-      [0.0, 1.05],
-      [0.35, 0.7],
-      [0.7, 0.2],
-      [1.0, -0.35],
-    ]);
-    const oz = track(su, [
-      [0.0, 16.6],
-      [0.3, 14.4],
-      [0.66, 12.2],
-      [1.0, 10.2],
-    ]);
-
-    const targetX = -2.35 * wide + pointer.x * 0.3 * (0.4 + 0.6 * su);
-    const targetY = -0.12 - 1.0 * (1 - wide) + pointer.y * -0.15;
-    const idleX = Math.sin(time * 0.17) * 0.36 + noise1(time * 0.11 + 4) * 0.18;
-    const idleY = Math.sin(time * 0.21 + 1.2) * 0.2;
+    // camera orbits the heart itself, then looks a little to its left on wide
+    // screens so the lines have the left third of the frame to themselves
+    const shiftX = -2.35 * wide + pointer.x * 0.3 * (0.45 + 0.55 * su);
+    const lookY = -0.12 - 1.0 * (1 - wide) + pointer.y * -0.15 + oy * 0.18;
+    const idleX = Math.sin(time * 0.17) * 0.34 + noise1(time * 0.11 + 4) * 0.16;
+    const idleY = Math.sin(time * 0.21 + 1.2) * 0.18;
 
     this.camPos.set(
-      targetX + ox + idleX + pointer.x * 0.55,
-      targetY + oy + idleY + pointer.y * -0.28,
-      oz * zScale + Math.sin(time * 0.13) * 0.3,
+      Math.sin(az) * rad + idleX + pointer.x * 0.5,
+      oy + idleY + pointer.y * -0.26,
+      Math.cos(az) * rad * zScale + Math.sin(time * 0.13) * 0.3,
     );
-    this.lookAt.set(targetX + Math.sin(time * 0.14) * 0.15, targetY + Math.sin(time * 0.18 + 0.7) * 0.1, 0);
+    this.lookAt.set(
+      shiftX + Math.sin(time * 0.14) * 0.15,
+      lookY + Math.sin(time * 0.18 + 0.7) * 0.1,
+      0,
+    );
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.lookAt);
-    this.camera.rotateZ(Math.sin(time * 0.16) * 0.008 - pointer.x * 0.008);
+    this.camera.rotateZ(Math.sin(time * 0.16) * 0.008 - pointer.x * 0.008 + rollK);
 
     // pointer parallax for aura layers
     this.auraRed.position.x = 0.2 + pointer.x * 0.35;

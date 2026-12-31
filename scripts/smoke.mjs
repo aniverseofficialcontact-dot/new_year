@@ -142,17 +142,17 @@ const PROBE_SCRIPT = () => {
 };
 
 const SHOTS = [
-  { tag: 'heart', t: 10, act: 'heart', cue: 0, settle: 2100 },
-  { tag: 'heart-close', t: 36, act: 'heart', cue: 1, settle: 2300 },
-  { tag: 'garden', t: 63, act: 'garden', cue: 2, settle: 2500 },
-  { tag: 'meadow', t: 89, act: 'meadow', cue: 3, settle: 2500 },
-  { tag: 'blue', t: 135, act: 'blue', cue: 4, settle: 2500 },
-  { tag: 'blue-cap', t: 150, act: 'blue', cue: 5, settle: 1900 },
-  { tag: 'lake', t: 186, act: 'lake', cue: 6, settle: 2500 },
-  { tag: 'lantern', t: 202, act: 'lake', cue: 7, settle: 1900 },
-  { tag: 'fireworks', t: 226, act: 'midnight', cue: 8, settle: 4300 },
-  { tag: 'toast', t: 248, act: 'midnight', cue: 9, settle: 2700 },
-  { tag: 'wish', t: 287, act: 'wish', cue: 10, settle: 2700 },
+  { tag: 'heart', t: 9, act: 'heart', cue: 0, settle: 2100 },
+  { tag: 'heart-close', t: 23, act: 'heart', cue: 1, settle: 2300 },
+  { tag: 'garden', t: 44, act: 'garden', cue: 2, settle: 2500 },
+  { tag: 'meadow', t: 66, act: 'meadow', cue: 3, settle: 2500 },
+  { tag: 'blue', t: 97, act: 'blue', cue: 4, settle: 2500 },
+  { tag: 'blue-cap', t: 108, act: 'blue', cue: 5, settle: 1900 },
+  { tag: 'lake', t: 140, act: 'lake', cue: 6, settle: 2500 },
+  { tag: 'lantern', t: 154, act: 'lake', cue: 7, settle: 1900 },
+  { tag: 'fireworks', t: 195, act: 'midnight', cue: 8, settle: 4300 },
+  { tag: 'toast', t: 220, act: 'midnight', cue: 9, settle: 2700 },
+  { tag: 'wish', t: 277, act: 'wish', cue: 10, settle: 2700 },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -488,10 +488,10 @@ async function runDesktop(browser, { baseUrl }) {
   }
 
   // fps probe (headless Intel UHD — informational only)
-  await page.evaluate(() => window.__bloom.seek(89));
+  await page.evaluate(() => window.__bloom.seek(66));
   await page.waitForTimeout(2200);
   const fpsMeadow = await measureFps(page);
-  await page.evaluate(() => window.__bloom.seek(226));
+  await page.evaluate(() => window.__bloom.seek(195));
   await page.waitForTimeout(3000);
   const fpsFw = await measureFps(page);
   console.log(
@@ -658,10 +658,10 @@ async function runMobile(browser, { baseUrl }) {
 
   // portrait shots (everything must stay in a 390 px frame)
   const portraitShots = [
-    { tag: 'heart', t: 10, act: 'heart', cue: 0, settle: 2200 },
-    { tag: 'blue-cap', t: 150, act: 'blue', cue: 5, settle: 1900 },
-    { tag: 'fireworks', t: 226, act: 'midnight', cue: 8, settle: 4300 },
-    { tag: 'wish', t: 287, act: 'wish', cue: 10, settle: 2700 },
+    { tag: 'heart', t: 9, act: 'heart', cue: 0, settle: 2200 },
+    { tag: 'blue-cap', t: 108, act: 'blue', cue: 5, settle: 1900 },
+    { tag: 'fireworks', t: 195, act: 'midnight', cue: 8, settle: 4300 },
+    { tag: 'wish', t: 277, act: 'wish', cue: 10, settle: 2700 },
   ];
   for (let i = 0; i < portraitShots.length; i++) {
     const shot = portraitShots[i];
@@ -688,8 +688,8 @@ async function runMobile(browser, { baseUrl }) {
   if (land.scrollW > land.w + 1) errors.push(`[${tag}] landscape overflows horizontally (${land.scrollW}>${land.w})`);
 
   const landShots = [
-    { tag: 'garden', t: 63, act: 'garden', cue: 2, settle: 2500 },
-    { tag: 'fireworks', t: 226, act: 'midnight', cue: 8, settle: 4300 },
+    { tag: 'garden', t: 44, act: 'garden', cue: 2, settle: 2500 },
+    { tag: 'fireworks', t: 195, act: 'midnight', cue: 8, settle: 4300 },
   ];
   // keep the chrome visible for one landscape frame, then let it hide
   await page.evaluate(() => window.dispatchEvent(new Event('resize')));
@@ -759,16 +759,16 @@ async function runFallback({ baseUrl }) {
 
     await page.mouse.click(1440 * 0.72, 900 * 0.36);
     await page.waitForTimeout(600);
-    await page.evaluate(() => window.__bloom.seek(10));
+    await page.evaluate(() => window.__bloom.seek(9));
     await page.waitForTimeout(1900);
     const st = await cueState(page, 0);
-    checkCue(tag, { tag: 'heart', t: 10, act: 'heart', cue: 0 }, st);
+    checkCue(tag, { tag: 'heart', t: 9, act: 'heart', cue: 0 }, st);
     await page.screenshot({ path: path.join(outDir, `${tag}-01-heart.png`) });
 
-    await page.evaluate(() => window.__bloom.seek(226));
+    await page.evaluate(() => window.__bloom.seek(195));
     await page.waitForTimeout(1700);
     const st2 = await cueState(page, 8);
-    checkCue(tag, { tag: 'midnight', t: 226, act: 'midnight', cue: 8 }, st2);
+    checkCue(tag, { tag: 'midnight', t: 195, act: 'midnight', cue: 8 }, st2);
     await page.screenshot({ path: path.join(outDir, `${tag}-02-midnight.png`) });
 
     const tBefore = await page.evaluate(() => window.__bloom.state().t);

@@ -16,13 +16,13 @@ be hosted anywhere (the included blueprint is for Render's free static tier).
 
 | Time | Act | World | What happens |
 |------|-----|-------|--------------|
-| 0:00 | The Heart | `HeartScene` | 5,736 spider lilies on a curved hill fold into a slowly beating heart while the camera cranes and orbits around it. |
-| 0:50 | The Garden | `GardenScene` | The camera glides down a flower-lined path through a field of lilies, buds and fireflies. |
-| 1:23 | The Meadow | `GardenScene` | The dolly continues on through the open meadow, flowers swaying on both sides. |
-| 2:00 | The Blue Flower | `BlueFlowerScene` | A single blue flower rises from still water; the camera circles it low as its reflection breaks across the ripples. |
-| 2:50 | The Lanterns | `LakeScene` | The camera trucks across a moonlit lake — lanterns drift on the water and a heart drawn in six stars hangs in the sky. |
-| 3:33 | Midnight | `LakeScene` | The camera cranes up and pulls back as fireworks bloom over the lake. Tap the night sky to set off your own. |
-| 4:34 | The Wish | `LakeScene` | A wide finale shot, a full salvo and the closing wish. |
+| 0:00 | The Heart | `HeartScene` | 5,736 spider lilies on a curved hill fold into a beating heart; the camera sweeps low, orbits closer, surges in on a macro push and pulls back as embers and pulse rings ripple out. |
+| 0:32 | The Garden | `GardenScene` | A low glide down a flower-lined path, a fast dash through the blossoms, then a crane up and aerial arc over the field under crossing moonbeams and wind-blown petals. |
+| 1:00 | The Meadow | `GardenScene` | The camera descends back onto the path and cranes out through the open meadow, flowers swaying on both sides. |
+| 1:24 | The Blue Flower | `BlueFlowerScene` | A single blue flower rises from still water on PBR lily pads; the camera circles it low, pushes into the petals, then dives under the surface — Snell window overhead, god rays, bubbles and drifting pads — before bursting out into a wide reveal. |
+| 2:06 | The Lanterns | `LakeScene` | A low skim across a moonlit lake past lanterns, lotus buds and lily pads, then a rise and high sweep as a heart drawn in six stars hangs in the sky. |
+| 3:03 | Midnight | `LakeScene` | The camera sways and cranes up, then pulls back wide as fireworks bloom over the lake. Tap the night sky to set off your own. |
+| 4:25 | The Wish | `LakeScene` | A wide finale hold, a full salvo and the closing wish. |
 | 5:00 | Closing card | `LakeScene` | "Happy New Year, you wonderful people." with **Watch again** and **Share this film**. |
 
 Between the scenes the worlds lap-dissolve into each other while a generative ambient
@@ -154,13 +154,28 @@ single-page rewrite to `index.html`.
   mid-air; seeking snaps each scene's smoothing to its target and restarts the lake's
   fireworks cleanly.
 - **Cinematic cameras** — every scene drives its camera from Hermite keyframe tracks
-  (position, target, field of view and roll) keyed to local progress, plus a slow idle
-  drift and gentle pointer parallax. The camera never sits still: it orbits the heart,
-  dollies down the garden path, circles the blue flower, trucks across the lake, cranes
-  up for the fireworks and settles on the wide finale.
+  (azimuth, radius, height, target, field of view and roll) keyed to local progress,
+  plus a slow idle drift and gentle pointer parallax. Every world has multiple camera
+  beats with speed-ups, slowdowns and vertical moves: the heart sweeps, surges in and
+  pulls back; the garden glides, dashes, cranes up and arcs overhead; the blue flower
+  orbits, macro-pushes, dives under the water and bursts back out; the lake skims the
+  surface, rises, sweeps high, sways and pulls back for the fireworks and finale.
 - **Procedural visuals** — lilies, grass, lanterns, the moon, water, star fields and
   fireworks are generated at boot with seeded noise so the look is stable from visit to
   visit. Fireworks are rendered with additive point sprites and their own light flash.
+- **Materials & lighting** — a procedural HDRI-style night environment is baked once
+  into a PMREM map for PBR (image-based) lighting; lily pads and lotus buds are
+  instanced `MeshStandardMaterial` meshes with procedural albedo, normal and roughness
+  maps, lit by a shadow-casting moon light (PCF soft shadows) and a hemisphere fill.
+  Additive crossed quads add volumetric moonbeams and underwater god rays, while a
+  curved backdrop, Snell-window surface shader and bubble/ember/petal particle fields
+  add atmosphere to each world.
+- **Post-processing** — the frame is snapshotted after the worlds render and passed
+  through a lightweight bloom pipeline (threshold bright-pass, separable blur at half
+  and quarter resolution) followed by a filmic grade: per-world colour mood (tint,
+  lift, exposure, saturation, contrast), highlight roll-off, lens vignette, subtle
+  chromatic aberration and animated grain. Moods cross-blend with the scene weights,
+  so the look shifts seamlessly through each dissolve.
 - **Embedded lines** — the sparse lines are plain DOM text (`.ln` spans) positioned in
   text-safe areas of each world. They are animated frame-by-frame from the film clock:
   a smoothstep fade/slide with stagger, a gentle upward drift and a soft exit, styled
@@ -185,6 +200,8 @@ src/main.js           film wiring: line animation, transport, fullscreen/landsca
 src/content.js        the script — timing, worlds, acts, lines; personalise here
 src/style.css         design system, line positions, chrome, cover, rotate gate, end card, responsive and reduced-motion rules
 src/core/Stage.js     renderer, film clock, scene state and cross-dissolves, adaptive DPR
+src/core/postfx.js    bloom + per-world colour grading, vignette, aberration, grain
+src/core/pbr.js       procedural night environment map, PBR pad / bud textures and meshes
 src/core/utils.js     math helpers, seeded RNG, noise, Hermite camera tracks
 src/core/gfx.js       procedural textures, sky, points / glow / petal primitives
 src/core/audio.js     generative ambient score (one chord per act)

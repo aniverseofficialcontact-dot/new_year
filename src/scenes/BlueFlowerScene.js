@@ -17,6 +17,12 @@ import {
   makePointsMaterial,
   buildPoints,
 } from '../core/gfx.js';
+import {
+  lilyPadGeometry,
+  lilyPadMaterial,
+  lotusBudGeometry,
+  lotusBudMaterial,
+} from '../core/pbr.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Chapter 04 — The Blue Flower
@@ -353,7 +359,7 @@ const HEART_FRAG = /* glsl */ `
 const POOL_VERT = /* glsl */ `
   varying vec2 vP;
   void main() {
-    vP = position.xz;
+    vP = position.xy;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -409,8 +415,208 @@ const POOL_FRAG = /* glsl */ `
   }
 `;
 
+// ── water surface: fragile ripple sheen from above, bright Snell window from below ──
+const SURF_VERT = /* glsl */ `
+  varying vec3 vWorld;
+  void main() {
+    vec4 w = modelMatrix * vec4(position, 1.0);
+    vWorld = w.xyz;
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }
+`;
+const SURF_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec3 vWorld;
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uOpen;
+  uniform vec2 uCenter;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * vnoise(p); p = p * 2.07 + 3.1; a *= 0.5; }
+    return v;
+  }
+
+  void main() {
+    vec2 p = vWorld.xz - uCenter;
+    float d = length(p);
+    float n = fbm(p * 0.45 + vec2(uTime * 0.045, -uTime * 0.032));
+    float n2 = fbm(p * 1.1 - vec2(uTime * 0.03, uTime * 0.05));
+    float ring = sin(d * 2.1 - uTime * 1.35 + n * 3.2);
+    float crest = pow(max(ring * 0.5 + 0.5, 0.0), 6.0) * exp(-d * 0.1);
+
+    // premultiplied output: additive from above, opaque-ish window from below
+    if (gl_FrontFacing) {
+      // seen from above: thin glassy ripple lines and glints across the dark water
+      float glint = pow(vnoise(vec2(p.x * 1.7 + uTime * 0.1, p.y * 3.1 - uTime * 0.07)), 5.0);
+      vec3 col = vec3(0.32, 0.62, 1.15) * (crest * 0.55 + glint * 0.55) * (0.45 + 0.55 * uOpen);
+      col *= exp(-d * 0.055);
+      gl_FragColor = vec4(col * uOpacity, 0.0);
+    } else {
+      // seen from below: the rippling bright window to the sky, dark where the
+      // surface tilts away from the critical angle
+      // Snell's window: a bright rippling pool of sky above the flower, fading
+      // into deep blue water with caustic veins further out
+      float win = exp(-d * d * 0.018);
+      float waves = n * 0.58 + n2 * 0.42 + crest * 0.2;
+      float open = smoothstep(0.26, 0.86, waves * 0.86 + win * 0.34);
+      vec3 deep = vec3(0.005, 0.024, 0.13);
+      vec3 mid = vec3(0.045, 0.22, 0.66);
+      vec3 bright = vec3(0.34, 0.62, 1.08);
+      vec3 col = mix(deep, mid, open);
+      col = mix(col, bright, smoothstep(0.62, 1.08, waves * 0.72 + win * 0.5 + crest * 0.42));
+      // crisp ripple veins glinting on the underside of the surface
+      float veins = pow(vnoise(vec2(p.x * 1.3 + uTime * 0.08, p.y * 2.4 - uTime * 0.06)), 6.0);
+      col += vec3(0.3, 0.58, 1.0) * (crest * 0.32 + veins * 0.4) * exp(-d * 0.075);
+      col *= 0.72 + 0.34 * uOpen;
+      gl_FragColor = vec4(col * uOpacity, uOpacity);
+    }
+  }
+`;
+
+// ── underwater backdrop: a living blue dome that closes in around the lens ──
+const DOME_VERT = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize(position);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const DOME_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec3 vDir;
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uOpen;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 3; i++) { v += a * vnoise(p); p = p * 2.13 + 5.2; a *= 0.5; }
+    return v;
+  }
+
+  void main() {
+    vec3 d = normalize(vDir);
+    float up = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 deep = vec3(0.004, 0.016, 0.075);
+    vec3 mid = vec3(0.014, 0.065, 0.26);
+    vec3 top = vec3(0.055, 0.20, 0.55);
+    vec3 col = mix(deep, mid, smoothstep(0.18, 0.62, up));
+    col = mix(col, top, smoothstep(0.58, 0.98, up));
+
+    // caustic light dancing on the underside of the surface
+    float c1 = fbm(vec2(atan(d.x, d.z) * 2.6, uTime * 0.12) + d.y * 3.4);
+    float c2 = fbm(d.xz * 4.5 + vec2(uTime * 0.07, -uTime * 0.05));
+    float caust = pow(max(c1 * 0.65 + c2 * 0.5, 0.0), 2.6);
+    col += vec3(0.22, 0.52, 1.1) * caust * smoothstep(0.42, 0.95, up) * (0.55 + 0.35 * uOpen);
+
+    // faint volumetric shafts fanning out from the bloom's light
+    float ang = atan(d.x, d.z);
+    float shafts = pow(0.5 + 0.5 * sin(ang * 9.0 + c1 * 4.0 + uTime * 0.15), 5.0);
+    col += vec3(0.16, 0.36, 0.95) * shafts * smoothstep(0.3, 0.9, up) * 0.3;
+
+    // soft glow low on the horizon so there is always light to swim toward
+    col += vec3(0.03, 0.09, 0.26) * exp(-abs(d.y + 0.08) * 5.5);
+    gl_FragColor = vec4(col, uOpacity);
+  }
+`;
+
+// ── underwater god rays ──────────────────────────────────────────────────────
+const RAY_FRAG = /* glsl */ `
+  precision highp float;
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uSeed;
+  uniform vec3 uColor;
+  varying vec2 vUv;
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+  }
+  void main() {
+    float v = vUv.y; // 1 at the surface, 0 at the bottom
+    float across = vUv.x - 0.5;
+    float sway = sin(v * 2.6 + uSeed * 4.0 + uTime * 0.35) * 0.055 * (1.0 - v);
+    float width = 0.1 + 0.34 * (1.0 - v);
+    float edge = smoothstep(width, width * 0.15, abs(across + sway));
+    float fade = smoothstep(0.0, 0.9, v) * smoothstep(1.0, 0.93, v);
+    float streak = 0.5 + 0.5 * sin(vUv.x * 27.0 + uSeed * 13.0 + sin(v * 4.0 + uTime * 0.5) * 1.5);
+    float dust = 0.72 + 0.28 * vnoise(vec2(vUv.x * 8.0 + uSeed * 2.0, v * 5.0 - uTime * 0.22));
+    float a = edge * fade * streak * dust;
+    gl_FragColor = vec4(uColor * a * uOpacity, 1.0);
+  }
+`;
+
+// ── rising bubbles ───────────────────────────────────────────────────────────
+const BUBBLE_VERT = /* glsl */ `
+  attribute float aPhase;
+  attribute float aSpeed;
+  attribute float aSize;
+  attribute float aSway;
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uHeight;
+  uniform float uUnder;
+  varying float vAlpha;
+
+  void main() {
+    float life = fract(aPhase + uTime * aSpeed);
+    vec3 p = position;
+    p.y += life * 6.6;
+    p.x += sin(uTime * 1.5 + aPhase * 31.0) * 0.32 * aSway + sin(life * 9.0 + aPhase * 12.0) * 0.14;
+    p.z += cos(uTime * 1.2 + aPhase * 23.0) * 0.28 * aSway;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float size = aSize * uPixelRatio * (uHeight / 900.0) * (190.0 / max(-mv.z, 0.5));
+    gl_PointSize = clamp(size, 1.0, 64.0);
+    vAlpha = smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.84, 1.0, life)) * uUnder;
+  }
+`;
+const BUBBLE_FRAG = /* glsl */ `
+  precision highp float;
+  uniform float uOpacity;
+  varying float vAlpha;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5;
+    float r = length(c);
+    if (r > 0.5) discard;
+    float rim = smoothstep(0.5, 0.43, r) - smoothstep(0.42, 0.3, r);
+    float glint = smoothstep(0.16, 0.0, length(c - vec2(-0.13, -0.14)));
+    float a = (rim * 0.85 + glint * 1.0 + 0.07) * vAlpha * uOpacity;
+    vec3 col = mix(vec3(0.25, 0.6, 1.25), vec3(0.9, 0.97, 1.2), glint);
+    gl_FragColor = vec4(col * a, a);
+  }
+`;
+
 export class BlueFlowerScene {
-  constructor({ aspect, lowPower = false }) {
+  constructor({ aspect, lowPower = false, envMap = null }) {
     this.three = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(38, aspect, 0.1, 200);
     this.aspect = aspect;
@@ -579,6 +785,238 @@ export class BlueFlowerScene {
       this.three.add(sp);
     }
 
+    // ── the underwater world ──
+    this.surfaceMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 1 },
+        uOpen: { value: 0 },
+        uCenter: { value: new THREE.Vector2(0, 0) },
+      },
+      vertexShader: SURF_VERT,
+      fragmentShader: SURF_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(150, 150, 1, 1), this.surfaceMat);
+    surface.rotation.x = -Math.PI / 2;
+    surface.position.set(0, WATER_Y + 0.015, 0);
+    surface.renderOrder = 12;
+    surface.frustumCulled = false;
+    this.three.add(surface);
+
+    this.domeMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uOpen: { value: 0 } },
+      vertexShader: DOME_VERT,
+      fragmentShader: DOME_FRAG,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.BackSide,
+      blending: THREE.NormalBlending,
+    });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(34, 28, 18), this.domeMat);
+    dome.position.set(0, WATER_Y - 2.0, 0);
+    dome.renderOrder = -90;
+    dome.frustumCulled = false;
+    this.three.add(dome);
+
+    // ── PBR lily pads and moon-lotus buds (lit, env-mapped, soft shadows) ──
+    this.fxGroup = new THREE.Group();
+    this.three.add(this.fxGroup);
+
+    this.moonLight = new THREE.DirectionalLight(0xb9d2ff, 1.65);
+    this.moonLight.position.set(6.5, 10.5, 6.0);
+    this.moonLight.target.position.set(0, WATER_Y + 0.2, 0);
+    this.moonLight.castShadow = true;
+    const sm = lowPower ? 512 : 1024;
+    this.moonLight.shadow.mapSize.set(sm, sm);
+    const sc = this.moonLight.shadow.camera;
+    sc.left = -11;
+    sc.right = 11;
+    sc.top = 11;
+    sc.bottom = -11;
+    sc.near = 1;
+    sc.far = 42;
+    this.moonLight.shadow.bias = -0.0006;
+    this.moonLight.shadow.normalBias = 0.03;
+    this.three.add(this.moonLight, this.moonLight.target);
+    this.hemi = new THREE.HemisphereLight(0x86aaff, 0x1a0c2e, 0.7);
+    this.three.add(this.hemi);
+
+    this.padMat = lilyPadMaterial({ envMap, color: 0xa9e2b8, envMapIntensity: 0.65 });
+    const padGeo = lilyPadGeometry(lowPower ? 30 : 44, lowPower ? 8 : 11);
+    const padCount = lowPower ? 9 : 14;
+    this.pads = new THREE.InstancedMesh(padGeo, this.padMat, padCount);
+    this.pads.receiveShadow = true;
+    this.pads.frustumCulled = false;
+    this.padData = [];
+    const pr = makeRng(551);
+    const dummy = new THREE.Object3D();
+    // most pads float behind the flower, the rest in a loose far ring — the
+    // foreground in front of the lens stays clear for the stem and its heart
+    const behind = Math.ceil(padCount * 0.62);
+    for (let i = 0; i < padCount; i++) {
+      let a, rad;
+      if (i < behind) {
+        a = Math.PI + 0.38 + (i / (behind - 1)) * (Math.PI - 0.76) + pr.range(-0.22, 0.22);
+        rad = 3.3 + pr.next() * 4.0;
+      } else {
+        a = pr.range(0, TWO_PI);
+        rad = 7.2 + pr.next() * 3.6;
+      }
+      const x = Math.cos(a) * rad;
+      const z = Math.sin(a) * rad * 0.85;
+      const s = 0.3 + Math.pow(pr.next(), 1.3) * 0.56;
+      this.padData.push({
+        x,
+        z,
+        y: WATER_Y + 0.035 + pr.next() * 0.02,
+        rotY: pr.next() * TWO_PI,
+        rx: pr.range(-0.05, 0.05),
+        rz: pr.range(-0.05, 0.05),
+        s,
+        sy: s * (0.85 + pr.next() * 0.25),
+        ph: pr.next() * TWO_PI,
+      });
+      dummy.position.set(x, WATER_Y + 0.045, z);
+      dummy.rotation.set(pr.range(-0.04, 0.04), pr.next() * TWO_PI, pr.range(-0.04, 0.04));
+      dummy.scale.set(s, s * (0.85 + pr.next() * 0.25), s);
+      dummy.updateMatrix();
+      this.pads.setMatrixAt(i, dummy.matrix);
+    }
+    this.pads.instanceMatrix.needsUpdate = true;
+    this.fxGroup.add(this.pads);
+
+    // closed lotus buds rising out of the water; they cast the soft shadows
+    this.buds = [];
+    this.budMat = lotusBudMaterial({ envMap, color: 0xb6a4e6, emissive: 0x140d36, emissiveIntensity: 0.4 });
+    this.stemPbrMat = new THREE.MeshStandardMaterial({
+      color: 0x1b3a52,
+      roughness: 0.72,
+      metalness: 0.0,
+      envMap,
+      envMapIntensity: 0.7,
+      transparent: true,
+      opacity: 1,
+    });
+    const budGeo = lotusBudGeometry();
+    const budCount = lowPower ? 2 : 3;
+    const budAngles = [3.72, 4.85, 5.75, 2.65, 1.85];
+    for (let i = 0; i < budCount; i++) {
+      const a = budAngles[i % budAngles.length] + pr.range(-0.18, 0.18);
+      const rad = 5.4 + pr.next() * 3.0;
+      const x = Math.cos(a) * rad;
+      const z = Math.sin(a) * rad * 0.85;
+      const h = 0.72 + pr.next() * 0.72;
+      const group = new THREE.Group();
+      group.position.set(x, WATER_Y + 0.02, z);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.036, h, 7), this.stemPbrMat);
+      stem.position.y = h / 2;
+      stem.castShadow = true;
+      const bud = new THREE.Mesh(budGeo, this.budMat);
+      const bs = 0.58 + pr.next() * 0.22;
+      bud.scale.setScalar(bs);
+      bud.position.y = h + 0.02;
+      bud.rotation.set(pr.range(-0.12, 0.12), pr.next() * TWO_PI, pr.range(-0.14, 0.14));
+      bud.castShadow = true;
+      group.add(stem, bud);
+      this.fxGroup.add(group);
+      this.buds.push({ group, bud, stem, phase: pr.next() * TWO_PI, baseX: x, baseZ: z });
+    }
+
+    // underwater god rays slanting down from the surface
+    this.rays = [];
+    const rayGeo = new THREE.PlaneGeometry(1, 1);
+    rayGeo.translate(0, 0.5, 0);
+    const raySpots = [
+      [-2.6, -1.8, 2.0, 8.6, 0.25, 0.0],
+      [2.8, -2.6, 2.4, 9.2, -0.22, 1.3],
+      [0.4, 2.3, 1.7, 8.0, 0.12, 2.6],
+      [-4.4, 1.4, 2.1, 8.8, -0.3, 3.9],
+      [4.2, 0.8, 1.9, 8.2, 0.18, 5.2],
+    ];
+    const rayCount = lowPower ? 3 : raySpots.length;
+    for (let i = 0; i < rayCount; i++) {
+      const [x, z, w, h, tilt, seed] = raySpots[i];
+      for (let k = 0; k < 2; k++) {
+        const mat = new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uOpacity: { value: 0 },
+            uSeed: { value: seed + k * 2.7 },
+            uColor: { value: new THREE.Vector3(0.32, 0.62, 1.2) },
+          },
+          vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+          `,
+          fragmentShader: RAY_FRAG,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(rayGeo, mat);
+        mesh.position.set(x, WATER_Y + 0.02, z);
+        mesh.scale.set(w, h, 1);
+        mesh.rotation.set(0, seed + k * Math.PI * 0.5, tilt);
+        mesh.renderOrder = 13;
+        mesh.frustumCulled = false;
+        mesh.userData = { base: 0.36 + 0.07 * (i % 3), phase: seed * 1.9 + k };
+        this.fxGroup.add(mesh);
+        this.rays.push(mesh);
+      }
+    }
+
+    // rising bubbles
+    const br2 = makeRng(883);
+    const bubCount = lowPower ? 70 : 150;
+    const bp = [];
+    const bph = [];
+    const bsp = [];
+    const bsz = [];
+    const bsw = [];
+    for (let i = 0; i < bubCount; i++) {
+      const a = br2.next() * TWO_PI;
+      const rr = Math.sqrt(br2.next()) * 6.4;
+      bp.push(Math.cos(a) * rr, -5.9 + br2.next() * 4.6, Math.sin(a) * rr * 0.85);
+      bph.push(br2.next());
+      bsp.push(0.055 + br2.next() * 0.085);
+      bsz.push(0.55 + Math.pow(br2.next(), 1.8) * 2.0);
+      bsw.push(0.5 + br2.next());
+    }
+    const bGeo = new THREE.BufferGeometry();
+    bGeo.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
+    bGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(bph, 1));
+    bGeo.setAttribute('aSpeed', new THREE.Float32BufferAttribute(bsp, 1));
+    bGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(bsz, 1));
+    bGeo.setAttribute('aSway', new THREE.Float32BufferAttribute(bsw, 1));
+    this.bubbleMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uUnder: { value: 0 },
+        uOpacity: { value: 1 },
+        uPixelRatio: { value: 1 },
+        uHeight: { value: window.innerHeight },
+      },
+      vertexShader: BUBBLE_VERT,
+      fragmentShader: BUBBLE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.bubbles = new THREE.Points(bGeo, this.bubbleMat);
+    this.bubbles.frustumCulled = false;
+    this.bubbles.renderOrder = 14;
+    this.three.add(this.bubbles);
+
+    this.under = 0;
     this.smoothU = 0;
     this.fx = 0;
     this.fxSmooth = 0;
@@ -593,7 +1031,7 @@ export class BlueFlowerScene {
     this.sky.resize(aspect);
   }
 
-  update({ time, dt, u, weight, pointer, active }) {
+  update({ time, dt, u, weight, pointer, active, viewH, pixelRatio }) {
     this.smoothU = active ? damp(this.smoothU, u, 3.4, dt) : u;
     const su = clamp(this.smoothU, 0, 1);
     const aspect = this.aspect;
@@ -609,47 +1047,208 @@ export class BlueFlowerScene {
     this.haloBig.position.x = fx;
     this.haloCore.position.x = fx;
     this.haloMirror.position.x = fx;
+    this.fxGroup.position.x = fx;
+    this.surfaceMat.uniforms.uCenter.value.set(fx, 0);
+    this.bubbles.position.x = fx;
+    this.moonLight.position.x = fx + 6.5;
+    this.moonLight.target.position.x = fx;
+    this.moonLight.target.updateMatrixWorld();
 
-    // bloom opens with film progress and breathes with the pointer
-    const openBase = smoothstep(0.03, 0.44, su);
+    // ── camera choreography (spherical around the flower; h = 0 is the water line)
+    //    wide over the water → fast orbit → macro push → dive → underwater pass
+    //    around the stem & heart pod → break the surface → wide reveal ──
+    const az = track(su, [
+      [0.0, -0.85],
+      [0.14, -0.95],
+      [0.34, 0.55],
+      [0.50, 1.35],
+      [0.57, 1.9],
+      [0.68, 2.9],
+      [0.80, 3.9],
+      [0.87, 3.1],
+      [1.0, 3.5],
+    ]);
+    const rad = track(su, [
+      [0.0, 16.5],
+      [0.14, 15.2],
+      [0.34, 9.2],
+      [0.50, 5.6],
+      [0.57, 4.6],
+      [0.68, 5.4],
+      [0.80, 5.2],
+      [0.87, 9.8],
+      [1.0, 14.5],
+    ]);
+    const h = track(su, [
+      [0.0, 1.8],
+      [0.14, 1.5],
+      [0.34, 4.4],
+      [0.50, 2.7],
+      [0.57, -0.35],
+      [0.64, -2.9],
+      [0.72, -2.2],
+      [0.80, -0.4],
+      [0.87, 4.2],
+      [1.0, 5.4],
+    ]);
+    const ty = track(su, [
+      [0.0, 0.4],
+      [0.14, 0.45],
+      [0.34, 0.55],
+      [0.50, 0.5],
+      [0.57, -0.8],
+      [0.68, -1.1],
+      [0.80, -0.4],
+      [0.87, 0.5],
+      [1.0, 0.55],
+    ]);
+    const fovK = track(su, [
+      [0.0, 42],
+      [0.14, 40],
+      [0.34, 33],
+      [0.50, 28],
+      [0.57, 44],
+      [0.68, 40],
+      [0.80, 46],
+      [0.87, 54],
+      [1.0, 40],
+    ]);
+    const rollK = track(su, [
+      [0.0, 0.0],
+      [0.34, -0.05],
+      [0.50, 0.04],
+      [0.57, 0.0],
+      [0.68, 0.06],
+      [0.80, -0.05],
+      [0.87, 0.07],
+      [1.0, 0.0],
+    ]);
+    const shiftK = track(su, [
+      [0.0, 1.0],
+      [0.50, 1.0],
+      [0.58, 0.72],
+      [0.80, 0.72],
+      [0.87, 1.0],
+      [1.0, 1.0],
+    ]);
+    const zScale = aspect < 1.0 ? clamp(0.92 / aspect, 1, 2.15) : 1;
+    const shift = 2.15 * wide * shiftK;
+    const targetX = fx + shift + pointer.x * 0.3;
+    const targetY = WATER_Y + ty - 0.5 * (1 - wide) + pointer.y * -0.12;
+    const idleX = Math.sin(time * 0.18 + 1.7) * 0.32 + noise1(time * 0.12 + 9) * 0.16;
+    const idleY = Math.sin(time * 0.22 + 0.4) * 0.16;
+
+    this.camPos.set(
+      targetX + Math.sin(az) * rad + idleX + pointer.x * 0.5,
+      WATER_Y + h + idleY - pointer.y * 0.25,
+      Math.cos(az) * rad * zScale + Math.sin(time * 0.14 + 1) * 0.3,
+    );
+    this.lookAt.set(targetX + Math.sin(time * 0.15) * 0.12, targetY + Math.sin(time * 0.19 + 0.5) * 0.08, 0);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.lookAt);
+    this.camera.rotateZ(Math.sin(time * 0.17 + 0.8) * 0.012 - pointer.x * 0.01 + rollK);
+    const fov = fovK + lerp(6, 0, wide);
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // how far under the surface the lens is (smoothed so the dive is a wash, not a cut)
+    const camH = this.camPos.y - WATER_Y;
+    const underT = smoothstep(0.18, -0.55, camH);
+    this.under = active ? damp(this.under, underT, 9.0, dt) : underT;
+    const under = clamp(this.under, 0, 1);
+    const dry = 1 - under;
+
+    // bloom opens early so the flower is open for the orbit and the dive
+    const openBase = smoothstep(0.02, 0.36, su);
     const breathe = 0.025 * Math.sin(time * 0.9) + pointer.x * 0.025;
     const uOpen = clamp(openBase * 0.94 + 0.06 + breathe * openBase * 2.0, 0, 1.08);
     this.uOpen = uOpen;
 
-    // environment uniforms
+    // environment uniforms (the fake mirrored reflection, pool and sky glows
+    // switch off while the camera is under water)
     this.petalMat.uniforms.uTime.value = time;
     this.petalMat.uniforms.uOpen.value = uOpen;
     this.petalMat.uniforms.uOpacity.value = weight;
     this.mirrorMat.uniforms.uTime.value = time;
     this.mirrorMat.uniforms.uOpen.value = uOpen;
-    this.mirrorMat.uniforms.uOpacity.value = weight;
+    this.mirrorMat.uniforms.uOpacity.value = weight * (1 - under);
     this.stemMat.uniforms.uTime.value = time;
     this.stemMat.uniforms.uOpacity.value = weight;
     this.mirrorStemMat.uniforms.uTime.value = time;
-    this.mirrorStemMat.uniforms.uOpacity.value = weight * 0.55;
+    this.mirrorStemMat.uniforms.uOpacity.value = weight * 0.55 * (1 - under);
     this.podMat.uniforms.uTime.value = time;
     this.podMat.uniforms.uOpacity.value = weight;
     this.podMirrorMat.uniforms.uTime.value = time;
-    this.podMirrorMat.uniforms.uOpacity.value = weight * 0.5;
+    this.podMirrorMat.uniforms.uOpacity.value = weight * 0.5 * (1 - under);
     this.poolMat.uniforms.uTime.value = time;
-    this.poolMat.uniforms.uOpacity.value = weight;
+    this.poolMat.uniforms.uOpacity.value = weight * (1 - under * 0.78);
     this.poolMat.uniforms.uOpen.value = openBase;
     this.moteMat.uniforms.uTime.value = time;
-    this.moteMat.uniforms.uOpacity.value = 0.85 * weight;
+    this.moteMat.uniforms.uOpacity.value = 0.85 * weight * (1 - under * 0.45);
     this.sky.update(time, weight, dt);
+
+    // surface, underwater dome, light shafts and bubbles
+    this.surfaceMat.uniforms.uTime.value = time;
+    this.surfaceMat.uniforms.uOpacity.value = weight;
+    this.surfaceMat.uniforms.uOpen.value = openBase;
+    this.domeMat.uniforms.uTime.value = time;
+    this.domeMat.uniforms.uOpacity.value = under * weight;
+    this.domeMat.uniforms.uOpen.value = openBase;
+    for (const m of this.rays) {
+      m.material.uniforms.uTime.value = time;
+      m.material.uniforms.uOpacity.value = m.userData.base * under * weight * (0.72 + 0.28 * Math.sin(time * 0.5 + m.userData.phase));
+    }
+    this.bubbleMat.uniforms.uTime.value = time;
+    this.bubbleMat.uniforms.uUnder.value = under;
+    this.bubbleMat.uniforms.uOpacity.value = weight;
+    this.bubbleMat.uniforms.uPixelRatio.value = pixelRatio || 1;
+    this.bubbleMat.uniforms.uHeight.value = viewH || window.innerHeight;
+
+    // PBR pads, buds and their soft shadows
+    const pbrVis = weight * (1 - under * 0.94);
+    this.padMat.opacity = pbrVis;
+    this.budMat.opacity = pbrVis;
+    this.stemPbrMat.opacity = pbrVis;
+    const showPbr = pbrVis > 0.012;
+    this.pads.visible = showPbr;
+    this.pads.castShadow = false;
+    this.moonLight.visible = showPbr;
+    this.hemi.visible = weight > 0.012;
+    if (showPbr) {
+      const d = this._padDummy || (this._padDummy = new THREE.Object3D());
+      for (let i = 0; i < this.padData.length; i++) {
+        const p = this.padData[i];
+        d.position.set(p.x + Math.sin(time * 0.2 + p.ph) * 0.12, p.y + Math.sin(time * 0.62 + p.ph) * 0.018, p.z + Math.cos(time * 0.17 + p.ph) * 0.1);
+        d.rotation.set(p.rx + Math.sin(time * 0.5 + p.ph) * 0.03, p.rotY + Math.sin(time * 0.11 + p.ph) * 0.1, p.rz + Math.cos(time * 0.47 + p.ph) * 0.025);
+        d.scale.set(p.s, p.sy, p.s);
+        d.updateMatrix();
+        this.pads.setMatrixAt(i, d.matrix);
+      }
+      this.pads.instanceMatrix.needsUpdate = true;
+    }
+    for (const b of this.buds) {
+      b.group.visible = showPbr;
+      b.group.position.x = b.baseX + Math.sin(time * 0.5 + b.phase) * 0.14;
+      b.group.position.z = b.baseZ + Math.cos(time * 0.42 + b.phase) * 0.12;
+      b.group.rotation.z = Math.sin(time * 0.55 + b.phase) * 0.05;
+      b.bud.rotation.y += dt * 0.06;
+    }
+
     for (const sp of this.bokeh) {
       const d = sp.userData;
       sp.position.x = d.baseX + fx * 0.4 + Math.sin(time * 0.25 + d.phase) * 0.5;
       sp.position.y = d.baseY + Math.cos(time * 0.2 + d.phase) * 0.4;
-      sp.material.opacity = d.bo * weight * (0.75 + 0.25 * Math.sin(time * 0.7 + d.phase * 2));
+      sp.material.opacity = d.bo * weight * dry * (0.75 + 0.25 * Math.sin(time * 0.7 + d.phase * 2));
     }
 
     const pulse = 0.5 + 0.5 * Math.sin(time * 1.4);
-    this.haloBig.material.opacity = (0.22 + 0.16 * openBase + 0.05 * pulse) * weight;
+    this.haloBig.material.opacity = (0.22 + 0.16 * openBase + 0.05 * pulse) * weight * (1 - under * 0.6);
     this.haloBig.scale.setScalar((10.5 + 2.2 * openBase + pulse * 0.6) * 1.0);
-    this.haloCore.material.opacity = (0.38 + 0.16 * pulse) * openBase * weight;
+    this.haloCore.material.opacity = (0.38 + 0.16 * pulse) * openBase * weight * (1 - under * 0.55);
     this.haloCore.scale.setScalar(3.8 + 0.9 * openBase + 0.35 * pulse);
-    this.haloMirror.material.opacity = 0.1 * weight * (0.8 + 0.3 * pulse);
+    this.haloMirror.material.opacity = 0.1 * weight * dry * (0.8 + 0.3 * pulse);
 
     // slow axial turn + subtle lean
     const turn = lerp(-0.35, 0.42, su) + Math.sin(time * 0.19) * 0.06 + pointer.x * 0.12;
@@ -660,48 +1259,6 @@ export class BlueFlowerScene {
     this.mirror.rotation.z = -tilt * 0.25;
     this.root.position.y = WATER_Y + Math.sin(time * 0.8) * 0.035;
     this.mirror.position.y = WATER_Y;
-
-    // ── orbiting crane shot ──
-    const ox = track(su, [
-      [0.0, -3.4],
-      [0.3, -1.7],
-      [0.62, 0.8],
-      [0.85, 2.6],
-      [1.0, 2.1],
-    ]);
-    const oy = track(su, [
-      [0.0, -0.85],
-      [0.3, -0.15],
-      [0.62, 0.42],
-      [1.0, 0.85],
-    ]);
-    const oz = track(su, [
-      [0.0, 14.4],
-      [0.32, 12.0],
-      [0.65, 10.5],
-      [1.0, 9.4],
-    ]);
-    const zScale = aspect < 1.0 ? clamp(0.92 / aspect, 1, 2.15) : 1;
-    const shift = 2.15 * wide;
-    const targetX = fx + shift + pointer.x * 0.3;
-    const targetY = 0.2 - 0.8 * (1 - wide) + pointer.y * -0.12;
-    const idleX = Math.sin(time * 0.18 + 1.7) * 0.32 + noise1(time * 0.12 + 9) * 0.16;
-    const idleY = Math.sin(time * 0.22 + 0.4) * 0.16;
-
-    this.camPos.set(
-      targetX + ox + idleX + pointer.x * 0.5,
-      targetY + oy + idleY - pointer.y * 0.25,
-      oz * zScale + Math.sin(time * 0.14 + 1) * 0.3,
-    );
-    this.lookAt.set(targetX + Math.sin(time * 0.15) * 0.12, targetY + Math.sin(time * 0.19 + 0.5) * 0.08, 0);
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(this.lookAt);
-    this.camera.rotateZ(Math.sin(time * 0.17 + 0.8) * 0.012 - pointer.x * 0.01);
-    const fov = lerp(43, 38, wide);
-    if (Math.abs(this.camera.fov - fov) > 0.01) {
-      this.camera.fov = fov;
-      this.camera.updateProjectionMatrix();
-    }
 
     this.motes.position.x = fx * 0.5 + pointer.x * 0.3;
   }

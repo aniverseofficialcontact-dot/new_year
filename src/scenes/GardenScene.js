@@ -14,6 +14,7 @@ import {
   sparkTexture,
   bokehTexture,
   moonTexture,
+  petalTexture,
   glowSprite,
   makePointsMaterial,
   buildPoints,
@@ -342,6 +343,92 @@ function buildRidge({ z, baseY, amp, seed, color, opacity = 1 }) {
   return mesh;
 }
 
+// ── volumetric moonbeams ─────────────────────────────────────────────────────
+//  Tall additive quads, each pair crossed so the shafts read as volumes from
+//  any camera angle. Soft edges, slow drifting streaks and dust inside.
+const SHAFT_FRAG = /* glsl */ `
+  precision highp float;
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uSeed;
+  uniform vec3 uColor;
+  varying vec2 vUv;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+  }
+
+  void main() {
+    float v = vUv.y;                 // 0 = bottom of the shaft, 1 = source
+    float across = vUv.x - 0.5;
+    // beam widens and softens as it falls; gentle sway
+    float sway = sin(v * 2.4 + uSeed * 5.0 + uTime * 0.12) * 0.035;
+    float width = 0.12 + 0.30 * (1.0 - v);
+    float edge = smoothstep(width, width * 0.2, abs(across + sway));
+    float fade = smoothstep(0.0, 0.62, v) * smoothstep(1.0, 0.9, v);
+    // streaks running down the light
+    float streak = 0.55 + 0.45 * sin(vUv.x * 31.0 + uSeed * 17.0 + sin(v * 3.2 + uTime * 0.22) * 1.4);
+    float dust = 0.75 + 0.25 * vnoise(vec2(vUv.x * 9.0 + uSeed * 3.0, v * 6.0 - uTime * 0.18));
+    float a = edge * fade * streak * dust;
+    gl_FragColor = vec4(uColor * a * uOpacity, uOpacity);
+  }
+`;
+
+// ── wind-blown petals / pollen drifting through the field ────────────────────
+const PETAL_VERT = /* glsl */ `
+  attribute vec3 aColor;
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aSpeed;
+  attribute float aDrift;
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uHeight;
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vRot;
+
+  void main() {
+    float life = fract(aPhase + uTime * aSpeed);
+    vec3 p = position;
+    // tumble across the corridor: mostly +x, drifting towards the lens
+    p.x += life * (9.0 + aDrift * 9.0) + sin(uTime * 0.7 + aPhase * 23.0) * 1.3;
+    p.z += life * (2.0 + aDrift * 6.0) + cos(uTime * 0.55 + aPhase * 17.0) * 0.9;
+    p.y += sin(uTime * (0.6 + aDrift * 0.8) + aPhase * 19.0) * 0.85 - life * 0.9;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float size = aSize * uPixelRatio * (uHeight / 900.0) * (230.0 / max(-mv.z, 0.6));
+    gl_PointSize = clamp(size * (1.0 - 0.4 * life), 1.0, 110.0);
+    vColor = aColor;
+    vAlpha = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.62, 1.0, life));
+    vRot = aPhase * 6.2831 + life * 5.0;
+  }
+`;
+const PETAL_FRAG = /* glsl */ `
+  precision highp float;
+  uniform sampler2D uTexture;
+  uniform float uOpacity;
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vRot;
+  void main() {
+    vec2 pc = gl_PointCoord - 0.5;
+    float c = cos(vRot), s = sin(vRot);
+    pc = mat2(c, -s, s, c) * pc;
+    float r = length(pc * vec2(1.0, 1.45));
+    float a = smoothstep(0.5, 0.12, r);
+    if (a < 0.01) discard;
+    gl_FragColor = vec4(vColor, a * vAlpha * uOpacity);
+  }
+`;
+
 export class GardenScene {
   constructor({ aspect, lowPower = false }) {
     this.three = new THREE.Scene();
@@ -623,6 +710,105 @@ export class GardenScene {
       this.lens.push(sp);
     }
 
+    // ── volumetric moonbeams falling across the field ──
+    this.shafts = [];
+    const shaftGeo = new THREE.PlaneGeometry(1, 1);
+    shaftGeo.translate(0, 0.5, 0); // pivot at the light source, beam falls along -y
+    const shaftDefs = [
+      [10, 17, -9, 5.0, 22, 0.4, 0.55],
+      [-9, 15, -16, 4.2, 20, 1.7, 2.2],
+      [3, 19, -27, 5.6, 24, 2.6, 3.9],
+      [15, 16, -34, 4.6, 21, 0.9, 5.1],
+      [-13, 18, -40, 5.2, 23, 3.4, 6.4],
+      [7, 20, -52, 6.4, 26, 2.1, 7.6],
+    ];
+    const shaftCount = lowPower ? 4 : shaftDefs.length;
+    for (let i = 0; i < shaftCount; i++) {
+      const [x, y, z, w, h, yaw, seed] = shaftDefs[i];
+      for (let k = 0; k < 2; k++) {
+        const mat = new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uOpacity: { value: 0 },
+            uSeed: { value: seed + k * 3.1 },
+            uColor: { value: new THREE.Vector3(0.42, 0.55, 0.95) },
+          },
+          vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+          `,
+          fragmentShader: SHAFT_FRAG,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(shaftGeo, mat);
+        mesh.position.set(x, y, z);
+        mesh.scale.set(w, h, 1);
+        mesh.rotation.set(0, yaw + k * Math.PI * 0.5, -0.3); // slanted like moonlight from the upper right
+        mesh.renderOrder = 3;
+        mesh.frustumCulled = false;
+        mesh.userData = { base: (0.1 + 0.035 * (i % 3)) * (k === 0 ? 1 : 0.8), phase: seed * 1.7 + k };
+        this.three.add(mesh);
+        this.shafts.push(mesh);
+      }
+    }
+
+    // ── petals / pollen carried on the wind ──
+    const wr = makeRng(612);
+    const petalCount = lowPower ? 70 : 150;
+    const pp = [];
+    const pc = [];
+    const ps = [];
+    const pph = [];
+    const psp = [];
+    const pdr = [];
+    const petalCols = [
+      [1.5, 0.5, 0.6],
+      [1.6, 0.95, 0.62],
+      [1.25, 0.75, 1.2],
+      [0.82, 0.78, 1.5],
+      [1.6, 1.25, 1.05],
+    ];
+    for (let i = 0; i < petalCount; i++) {
+      const z = -26 + wr.next() * 80;
+      const x = pathX(z) + (wr.next() - 0.5) * 22;
+      pp.push(x, terrainH(x, z) + 1.1 + wr.next() * 4.6, z);
+      const c = petalCols[wr.int(0, petalCols.length - 1)];
+      const b = 0.4 + wr.next() * 0.65;
+      pc.push(c[0] * b, c[1] * b, c[2] * b);
+      ps.push(0.55 + Math.pow(wr.next(), 1.7) * 1.9);
+      pph.push(wr.next());
+      psp.push(0.022 + wr.next() * 0.035);
+      pdr.push(wr.next());
+    }
+    const petalGeo = new THREE.BufferGeometry();
+    petalGeo.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
+    petalGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(pc, 3));
+    petalGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(ps, 1));
+    petalGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(pph, 1));
+    petalGeo.setAttribute('aSpeed', new THREE.Float32BufferAttribute(psp, 1));
+    petalGeo.setAttribute('aDrift', new THREE.Float32BufferAttribute(pdr, 1));
+    this.petalMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 1 },
+        uPixelRatio: { value: 1 },
+        uHeight: { value: window.innerHeight },
+        uTexture: { value: petalTexture() },
+      },
+      vertexShader: PETAL_VERT,
+      fragmentShader: PETAL_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.petals = new THREE.Points(petalGeo, this.petalMat);
+    this.petals.frustumCulled = false;
+    this.petals.renderOrder = 8;
+    this.three.add(this.petals);
+
     this.smoothU = 0;
     this.camPos = new THREE.Vector3();
     this.lookAt = new THREE.Vector3();
@@ -640,7 +826,7 @@ export class GardenScene {
     }
   }
 
-  update({ time, dt, u, weight, pointer, active }) {
+  update({ time, dt, u, weight, pointer, active, viewH, pixelRatio }) {
     this.smoothU = active ? damp(this.smoothU, u, 3.2, dt) : u;
     const su = clamp(this.smoothU, 0, 1);
     const aspect = this.aspect;
@@ -661,52 +847,92 @@ export class GardenScene {
     this.flyMat.uniforms.uTime.value = time;
     this.flyMat.uniforms.uOpacity.value = 0.92 * weight;
 
-    // ── cinematic camera: a long, winding dolly that rises for the keensakes ──
+    // volumetric moonbeams breathe slowly
+    for (const m of this.shafts) {
+      m.material.uniforms.uTime.value = time;
+      m.material.uniforms.uOpacity.value = m.userData.base * weight * (0.72 + 0.28 * Math.sin(time * 0.27 + m.userData.phase));
+    }
+    // petals ride the wind
+    this.petalMat.uniforms.uTime.value = time;
+    this.petalMat.uniforms.uOpacity.value = 0.9 * weight;
+    this.petalMat.uniforms.uPixelRatio.value = pixelRatio || 1;
+    this.petalMat.uniforms.uHeight.value = viewH || window.innerHeight;
+
+    // ── camera: low glide → speed dash → crane up → aerial arc → dive into
+    //    the blooms → crane away ──
     const z = track(su, [
-      [0.0, CAM_START_Z],
-      [0.22, 43],
-      [0.48, 28],
-      [0.72, 17.5],
-      [1.0, CAM_END_Z],
+      [0.0, 55],
+      [0.16, 44],
+      [0.30, 28],
+      [0.40, 24.5],
+      [0.46, 22],
+      [0.62, 16.5],
+      [0.72, 12],
+      [0.80, 9],
+      [0.88, 7.2],
+      [1.0, 3.5],
     ]);
     const swing = track(su, [
-      [0.0, -1.7],
-      [0.24, 1.2],
-      [0.5, -0.9],
-      [0.72, 1.1],
-      [1.0, -0.3],
+      [0.0, -2.2],
+      [0.16, 1.0],
+      [0.30, -1.8],
+      [0.46, -4.6],
+      [0.62, 4.4],
+      [0.72, 2.4],
+      [0.80, -1.0],
+      [0.90, -2.4],
+      [1.0, 0.4],
     ]);
     const rise = track(su, [
-      [0.0, 2.45],
-      [0.25, 2.7],
-      [0.5, 2.85],
-      [0.75, 3.15],
-      [1.0, 4.5],
+      [0.0, 1.45],
+      [0.16, 1.55],
+      [0.24, 1.25],
+      [0.30, 1.35],
+      [0.46, 7.6],
+      [0.62, 7.9],
+      [0.72, 5.2],
+      [0.80, 1.7],
+      [0.88, 2.4],
+      [1.0, 6.8],
     ]);
     const camX = pathX(z) + swing + pointer.x * 0.55 + Math.sin(time * 0.19) * 0.3 + noise1(time * 0.13) * 0.18;
     const ground = terrainH(pathX(z) + swing, z);
     const camY = ground + rise + Math.sin(time * 0.42) * 0.09 + Math.cos(time * 0.27 + q(1.2)) * 0.07 + pointer.y * -0.16;
 
     const ahead = track(su, [
-      [0.0, 60],
-      [0.45, 54],
-      [0.75, 62],
-      [1.0, 86],
+      [0.0, 38],
+      [0.16, 30],
+      [0.30, 24],
+      [0.46, 50],
+      [0.62, 56],
+      [0.72, 44],
+      [0.80, 20],
+      [0.88, 24],
+      [1.0, 74],
     ]);
     const lookZ = z - ahead;
     const pan = track(su, [
-      [0.0, 3.2],
-      [0.22, -1.8],
-      [0.48, 2.4],
-      [0.72, -1.2],
-      [1.0, 2.8],
+      [0.0, 2.8],
+      [0.16, -1.6],
+      [0.30, 2.2],
+      [0.46, -5.2],
+      [0.62, 5.4],
+      [0.72, 1.8],
+      [0.80, -1.4],
+      [0.90, 0.6],
+      [1.0, 2.6],
     ]);
     const lookX = pathX(lookZ) + pan * (0.55 + 0.45 * wide) + pointer.x * 1.1 + Math.sin(time * 0.16 + 2.0) * 0.45;
     const lookLift = track(su, [
-      [0.0, 4.6],
-      [0.35, 5.1],
-      [0.7, 5.8],
-      [1.0, 8.2],
+      [0.0, 3.8],
+      [0.16, 4.2],
+      [0.30, 4.6],
+      [0.46, 2.2],
+      [0.62, 2.6],
+      [0.72, 3.6],
+      [0.80, 3.2],
+      [0.90, 5.2],
+      [1.0, 9.0],
     ]);
     const lookY = ground + lookLift + pointer.y * 0.8;
 
@@ -714,10 +940,35 @@ export class GardenScene {
     this.lookAt.set(lookX, lookY, lookZ);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.lookAt);
-    // soft banking roll, like a steadicam leaning into the path
-    const bank = Math.sin(time * 0.17 + 1.0) * 0.014 + pointer.x * 0.012;
+    // banking roll: steadicam lean, stronger during the fast dash
+    const rollK = track(su, [
+      [0.0, 0.02],
+      [0.16, 0.0],
+      [0.24, -0.075],
+      [0.30, 0.05],
+      [0.46, 0.0],
+      [0.55, 0.035],
+      [0.62, -0.03],
+      [0.72, 0.0],
+      [0.80, -0.02],
+      [0.90, 0.015],
+      [1.0, 0.0],
+    ]);
+    const bank = Math.sin(time * 0.17 + 1.0) * 0.014 + pointer.x * 0.012 + rollK;
     this.camera.rotateZ(bank);
-    const fov = lerp(48, 40, wide);
+    const fovK = track(su, [
+      [0.0, 52],
+      [0.16, 50],
+      [0.24, 58],
+      [0.30, 54],
+      [0.46, 44],
+      [0.62, 42],
+      [0.72, 38],
+      [0.80, 50],
+      [0.88, 46],
+      [1.0, 40],
+    ]);
+    const fov = fovK + lerp(6, 0, wide);
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
