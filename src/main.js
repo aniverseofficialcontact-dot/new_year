@@ -2,305 +2,124 @@ import '@fontsource-variable/cormorant-garamond/wght.css';
 import '@fontsource-variable/cormorant-garamond/wght-italic.css';
 import '@fontsource-variable/manrope/wght.css';
 import './style.css';
-import { config, chapters } from './content.js';
+import { film } from './content.js';
 import { Stage } from './core/Stage.js';
 import { AmbientAudio } from './core/audio.js';
 import { clamp, smoothstep } from './core/utils.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  Bloom — UI, scroll choreography and wiring for the four WebGL worlds.
+//  Bloom — a New Year film.
+//  The film plays itself from start to finish; this file wires the cover,
+//  fullscreen + landscape lock, the sparse lines that drift through each world,
+//  the transport controls, sound, fireworks and the closing card.
 // ─────────────────────────────────────────────────────────────────────────────
 
-if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-
-const params = new URLSearchParams(window.location.search);
-const clean = (v) =>
-  (v || '')
-    .toString()
-    .replace(/[<>{}\\]/g, '')
-    .trim()
-    .slice(0, 40);
-const fromName = clean(params.get('from') || config.from);
-const toName = clean(params.get('to') || config.to);
-const esc = (s) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// ── icons ────────────────────────────────────────────────────────────────────
-const ICONS = {
-  spark:
-    '<path d="M16 3.5l2.3 7.2 7.2 2.3-7.2 2.3L16 22.5l-2.3-7.2L6.5 13l7.2-2.3L16 3.5z"/><path d="M25.5 20.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6z"/>',
-  moon: '<path d="M23.8 21.6A10 10 0 0 1 10.4 8.2a10.6 10.6 0 1 0 13.4 13.4z"/><path d="M22.5 6.2l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9.9-2.5z"/>',
-  laugh:
-    '<circle cx="16" cy="16" r="11"/><path d="M10.4 18.2c1.5 3.1 3.5 4.6 5.6 4.6s4.1-1.5 5.6-4.6"/><path d="M11.6 12.6h.02M20.4 12.6h.02" stroke-width="2.8"/>',
-  road: '<path d="M10.5 28c2.2-5.8 1-9-1-13s1-8.2 5.2-11.2"/><path d="M21.5 28c-2.2-5.8-1-9 1-13s-1-8.2-5.2-11.2"/><path d="M16 27.5v-3.2M16 20.5v-3.2M16 13.5v-3.2M16 6.6V4"/>',
-};
-const icon = (name) =>
-  `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${
-    ICONS[name] || ICONS.spark
-  }</svg>`;
-
-const arrowSvg =
-  '<svg class="btn__arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
-// ── chapter copy builders ────────────────────────────────────────────────────
-const eyebrow = (c, delay = 0) =>
-  `<p class="eyebrow rv" style="--d:${delay}ms"><span class="eyebrow__num">${esc(c.num)}</span><span class="eyebrow__line" aria-hidden="true"></span><span>${esc(c.eyebrow)}</span></p>`;
-
-function friendCard(f, i) {
-  const hasName = !!(f.name && f.name.trim());
-  const heading = hasName ? f.name.trim() : f.title;
-  return `<article class="friend rv" role="listitem" tabindex="0" data-friend="${i}" style="--d:${
-    190 + i * 85
-  }ms" aria-label="${esc(hasName ? `${f.name.trim()} — ${f.title}` : f.title)}">
-    <div class="friend__top">
-      <span class="friend__lantern" aria-hidden="true"></span>
-      <span class="friend__num" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span>
-    </div>
-    <h3 class="friend__name">${esc(heading)}</h3>
-    ${hasName ? `<p class="friend__role">${esc(f.title)}</p>` : ''}
-    <p class="friend__note">${esc(f.note)}</p>
-  </article>`;
-}
-
-const COPY = {
-  hero: (c) => `<div class="copy copy--hero" data-copy>
-    ${eyebrow(c, 0)}
-    <h2 class="display display--hero rv" id="t-${c.id}" style="--d:90ms">${c.title}</h2>
-    <p class="lead rv" style="--d:220ms">${esc(c.lead)}</p>
-    <p class="stat rv" style="--d:330ms"><strong>5,736</strong> ${esc(c.stat)}</p>
-    <p class="scrollhint rv" style="--d:470ms"><span class="scrollhint__line" aria-hidden="true"></span><span>${esc(c.hint)}</span></p>
-  </div>`,
-
-  garden: (c) => `<div class="copy copy--garden" data-copy>
-    ${eyebrow(c, 0)}
-    <h2 class="display rv" id="t-${c.id}" style="--d:80ms">${c.title}</h2>
-    <p class="lead rv" style="--d:200ms">${esc(c.lead)}</p>
-    <ul class="tags rv" style="--d:300ms" aria-label="Small things the year was made of">${c.tags
-      .map((t) => `<li>${esc(t)}</li>`)
-      .join('')}</ul>
-    <p class="pullquote rv" style="--d:380ms">${esc(c.quote)}</p>
-  </div>`,
-
-  keepsakes: (c) => `<div class="copy copy--keepsakes" data-copy>
-    <header class="copy__head copy__head--center">
-      ${eyebrow(c, 0)}
-      <h2 class="display rv" id="t-${c.id}" style="--d:70ms">${c.title}</h2>
-      <p class="lead rv" style="--d:170ms">${esc(c.lead)}</p>
-    </header>
-    <div class="keepsakes">
-      ${config.keepsakes
-        .map(
-          (k, i) => `<article class="keepsake rv" style="--d:${250 + i * 95}ms">
-            <span class="keepsake__icon" aria-hidden="true">${icon(k.icon)}</span>
-            <p class="keepsake__kicker">${esc(k.kicker)}</p>
-            <h3 class="keepsake__title">${esc(k.title)}</h3>
-            <p class="keepsake__note">${esc(k.note)}</p>
-          </article>`,
-        )
-        .join('')}
-    </div>
-  </div>`,
-
-  blue: (c) => `<div class="copy copy--blue" data-copy>
-    ${eyebrow(c, 0)}
-    <h2 class="display rv" id="t-${c.id}" style="--d:80ms">${c.title}</h2>
-    <p class="lead rv" style="--d:190ms">${esc(c.lead)}</p>
-    <p class="lead lead--soft rv" style="--d:270ms">${esc(c.lead2)}</p>
-    <ul class="pillars rv" style="--d:340ms" aria-label="What grew this year">
-      ${c.pillars.map(([a, b]) => `<li><strong>${esc(a)}</strong><span>${esc(b)}</span></li>`).join('')}
-    </ul>
-    <p class="pullquote rv" style="--d:420ms">${esc(c.quote)}</p>
-  </div>`,
-
-  friends: (c) => `<div class="copy copy--friends" data-copy>
-    <header class="copy__head copy__head--center">
-      ${eyebrow(c, 0)}
-      <h2 class="display rv" id="t-${c.id}" style="--d:70ms">${c.title}</h2>
-      <p class="lead rv" style="--d:170ms">${esc(c.lead)}</p>
-    </header>
-    <div class="friends" role="list" aria-label="Lanterns for the friends who made the year">${config.friends
-      .map((f, i) => friendCard(f, i))
-      .join('')}</div>
-    <p class="friends__closing rv" style="--d:${210 + config.friends.length * 85}ms">${esc(c.closing)}</p>
-  </div>`,
-
-  fireworks: (c) => `<div class="copy copy--fireworks" data-copy>
-    ${eyebrow(c, 0)}
-    <h2 class="display rv" id="t-${c.id}" style="--d:80ms">${c.title}</h2>
-    <p class="lead rv" style="--d:190ms">${esc(c.lead)}</p>
-    <ul class="toasts rv" style="--d:290ms">${c.toasts
-      .map(([a, b]) => `<li><strong>${esc(a)}</strong><span>${esc(b)}</span></li>`)
-      .join('')}</ul>
-    <p class="tap-hint rv" style="--d:400ms"><span class="tap-hint__dot" aria-hidden="true"></span><span>${esc(c.hint)}</span></p>
-  </div>`,
-
-  finale: (c) => `<div class="copy copy--finale" data-copy>
-    ${eyebrow(c, 0)}
-    <h2 class="display display--finale rv" id="t-${c.id}" style="--d:90ms">${c.title}</h2>
-    <p class="lead rv" style="--d:210ms">${esc(c.lead)}</p>
-    <p class="finale__sign rv" style="--d:300ms">With love${fromName ? `, ${esc(fromName)}` : ''}.</p>
-    <div class="finale__actions rv" style="--d:380ms">
-      <button class="btn btn--primary" id="btn-fireworks" type="button"><span>Light up the sky</span>${arrowSvg}</button>
-      <button class="btn btn--ghost" id="btn-share" type="button">Share this letter</button>
-      <button class="btn btn--ghost" id="btn-replay" type="button">Read again</button>
-    </div>
-    <p class="finale__foot rv" style="--d:470ms">${config.previousYear} <span>→</span> ${config.year} <span>·</span> Thank you for being part of the story.</p>
-  </div>`,
-};
-
-// ── build the DOM ────────────────────────────────────────────────────────────
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-const story = $('#story');
-story.innerHTML = chapters
-  .map((c, i) => {
-    const builder = COPY[c.kind] || COPY.hero;
-    return `<section class="chapter chapter--${c.kind}" id="ch-${c.id}" data-index="${i}" data-kind="${c.kind}" style="--h:${c.height}" aria-labelledby="t-${c.id}">
-      <div class="chapter__sticky">${builder(c, i)}</div>
-    </section>`;
-  })
-  .join('');
-
-const rail = $('#rail');
-rail.innerHTML = chapters
-  .map(
-    (c) => `<button class="rail__item" type="button" data-target="ch-${c.id}" aria-label="${esc(c.num)} — ${esc(c.label)}">
-      <span class="rail__num" aria-hidden="true">${esc(c.num)}</span>
-      <span class="rail__label" aria-hidden="true">${esc(c.label)}</span>
-      <span class="rail__dot" aria-hidden="true"></span>
-    </button>`,
-  )
-  .join('');
-
-// ── intro personalisation ────────────────────────────────────────────────────
-const intro = $('#intro');
-const introTo = $('#intro-to');
-$('#intro-year').textContent = String(config.year);
-$('#intro-prev-year').textContent = String(config.previousYear);
-$('#intro-foot-left').textContent = `${config.previousYear} → ${config.year}`;
-$('#topbar-years').textContent = `${config.previousYear} → ${config.year}`;
-if (toName) {
-  introTo.textContent = `Dear ${toName},`;
-  introTo.hidden = false;
-}
-$('#intro-title').setAttribute('aria-label', `For the ones who made ${config.previousYear} bloom.`);
-const chapterCount = $('#chapter-count');
-const pad2 = (n) => String(n).padStart(2, '0');
-chapterCount.textContent = `${pad2(1)} / ${pad2(chapters.length)}`;
-
-// ── audio ────────────────────────────────────────────────────────────────────
-const audio = new AmbientAudio();
-const soundBtn = $('#sound-toggle');
-const soundLabel = $('.sound__label', soundBtn);
-const soundChoice = $('#sound-choice');
-let soundOn = true;
-
-function setSound(on) {
-  soundOn = on;
-  audio.setEnabled(on);
-  soundBtn.setAttribute('aria-pressed', String(on));
-  soundBtn.classList.toggle('is-off', !on);
-  soundBtn.setAttribute('aria-label', on ? 'Mute ambient sound' : 'Unmute ambient sound');
-  soundLabel.textContent = on ? 'Sound on' : 'Sound off';
-  if (soundChoice.checked !== on) soundChoice.checked = on;
-}
-
-soundBtn.addEventListener('click', () => setSound(!soundOn));
-
-// ── stage ────────────────────────────────────────────────────────────────────
-const canvas = $('#world');
-const chapterEls = $$('.chapter', story);
-const dom = chapterEls.map((el) => ({
-  el,
-  copy: $('[data-copy]', el),
-  top: 0,
-  h: 0,
-  travel: 1,
-  inState: false,
-  alpha: -1,
-  ty: 999,
-}));
-const railItems = $$('.rail__item', rail);
-const progressBar = $('#progress-bar');
 const body = document.body;
 const docEl = document.documentElement;
+const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DURATION = film.duration;
 
+body.dataset.phase = 'intro';
+body.dataset.act = 'heart';
+
+// ── tiny helpers ─────────────────────────────────────────────────────────────
+const pad2 = (n) => String(n).padStart(2, '0');
+function fmt(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${pad2(s % 60)}`;
+}
+function parseDelay(raw) {
+  if (!raw) return 0;
+  const v = parseFloat(raw);
+  if (!isFinite(v)) return 0;
+  return raw.includes('ms') ? v / 1000 : v;
+}
+
+// ── build the sparse lines ───────────────────────────────────────────────────
+const linesEl = $('#lines');
+const cueEls = film.cues.map((c) => {
+  const el = document.createElement('div');
+  el.className = `cue cue--${c.pos} cue--${c.size} tone-${c.tone}`;
+  el.innerHTML = c.html;
+  el.style.visibility = 'hidden';
+  el.setAttribute('aria-hidden', 'true');
+  linesEl.appendChild(el);
+  const lns = $$('.ln', el).map((node) => ({
+    node,
+    delay: parseDelay(node.style.getPropertyValue('--d')),
+    alpha: -1,
+    ty: 1e9,
+  }));
+  return { cue: c, el, lns, visible: false };
+});
+
+// ── dates / labels ───────────────────────────────────────────────────────────
+$('#intro-year').textContent = String(film.year);
+$('#intro-prev-year').textContent = String(film.previousYear);
+$('#intro-foot-left').textContent = `${film.previousYear} → ${film.year}`;
+$('#end-years').textContent = `${film.previousYear} → ${film.year}`;
+$('#end-title').setAttribute('aria-label', `Happy New Year ${film.year}, you wonderful people.`);
+
+const timeEl = $('#time');
+const track = $('#track');
+const trackFill = $('#track-fill');
+const trackKnob = $('#track-knob');
+const totalLabel = fmt(DURATION);
+timeEl.textContent = `0:00 / ${totalLabel}`;
+track.setAttribute('aria-valuemax', String(Math.round(DURATION)));
+track.setAttribute('aria-valuenow', '0');
+track.setAttribute('aria-valuetext', `0:00 of ${totalLabel}`);
+
+// ── sound ────────────────────────────────────────────────────────────────────
+const audio = new AmbientAudio();
+const soundBtn = $('#btn-sound');
+const soundLabel = $('#sound-label');
+const soundChoice = $('#sound-choice');
+let soundOn = true;
+let activeAudioIdx = 0;
 let entered = false;
-let activeIdx = -1;
-let lastProgress = -1;
-let vhNow = window.innerHeight;
-let stage = null;
-let booted = false;
 
-function layout() {
-  vhNow = window.innerHeight;
-  for (const d of dom) {
-    d.top = d.el.offsetTop;
-    d.h = d.el.offsetHeight;
-    d.travel = Math.max(1, d.h - vhNow);
-  }
-  lastProgress = -1;
+function syncSoundUI() {
+  soundBtn.setAttribute('aria-pressed', String(soundOn));
+  soundBtn.classList.toggle('is-off', !soundOn);
+  soundBtn.setAttribute('aria-label', soundOn ? 'Mute sound' : 'Unmute sound');
+  soundLabel.textContent = soundOn ? 'Sound on' : 'Sound off';
+  if (soundChoice.checked !== soundOn) soundChoice.checked = soundOn;
 }
 
-function setActive(idx) {
-  if (idx === activeIdx) return;
-  activeIdx = idx;
-  chapterCount.textContent = `${pad2(idx + 1)} / ${pad2(chapters.length)}`;
-  railItems.forEach((b, i) => {
-    b.classList.toggle('is-active', i === idx);
-    if (i === idx) b.setAttribute('aria-current', 'step');
-    else b.removeAttribute('aria-current');
-  });
-  body.dataset.chapter = chapters[idx].id;
-  audio.setChapter(idx);
-}
-
-function onFrame(rawY, smoothY, maxScroll, time) {
-  const vh = vhNow;
-  const probe = rawY + vh * 0.42;
-  // without WebGL there is no scene behind the words, so hold each chapter's
-  // copy a little longer and hand over quickly, leaving almost no blank gap.
-  const soft = !stage;
-  let best = 0;
-
-  for (let i = 0; i < dom.length; i++) {
-    const d = dom[i];
-    const enterP = i === 0 ? 1 : clamp((rawY - (d.top - vh)) / vh, 0, 1);
-    const exitP = clamp((rawY - (d.top + d.travel)) / vh, 0, 1);
-    const aIn = i === 0 ? 1 : soft ? smoothstep(0.4, 0.76, enterP) : smoothstep(0.26, 0.82, enterP);
-    const aOut = 1 - (soft ? smoothstep(0.06, 0.4, exitP) : smoothstep(0.02, 0.34, exitP));
-    const alpha = aIn * aOut;
-    const ty = (1 - smoothstep(0.18, 0.74, enterP)) * 40 - smoothstep(0.0, 0.46, exitP) * 54 - (d.travel > 0 && i === 0 ? 0 : 0);
-
-    if (Math.abs(alpha - d.alpha) > 0.003 || Math.abs(ty - d.ty) > 0.25) {
-      d.alpha = alpha;
-      d.ty = ty;
-      d.copy.style.opacity = alpha.toFixed(3);
-      d.copy.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0)`;
-      d.copy.style.visibility = alpha < 0.004 ? 'hidden' : 'visible';
+function setSound(on) {
+  const next = !!on;
+  const changed = next !== soundOn;
+  soundOn = next;
+  syncSoundUI();
+  if (!changed && entered) return;
+  if (entered) {
+    audio.setEnabled(soundOn);
+    if (soundOn) {
+      audio.start();
+      // make sure the chord matches the act we are actually in
+      if (activeAudioIdx >= 0) {
+        audio.chapter = -1;
+        audio.setChapter(activeAudioIdx);
+      }
     }
-
-    const shouldBeIn = entered && (aIn > 0.4 || i === 0) && aOut > 0.22;
-    if (shouldBeIn !== d.inState) {
-      d.inState = shouldBeIn;
-      d.copy.classList.toggle('is-in', shouldBeIn);
-    }
-
-    if (probe >= d.top) best = i;
-  }
-
-  if (entered) setActive(best);
-
-  const prog = clamp(smoothY / Math.max(1, maxScroll), 0, 1);
-  if (Math.abs(prog - lastProgress) > 0.0006) {
-    lastProgress = prog;
-    progressBar.style.transform = `scaleX(${prog.toFixed(4)})`;
   }
 }
 
+soundChoice.addEventListener('change', () => {
+  soundOn = soundChoice.checked;
+  syncSoundUI();
+  if (entered) setSound(soundOn);
+});
+soundBtn.addEventListener('click', () => {
+  setSound(!soundOn);
+  wake();
+});
+
+// ── stage (or a light fallback when WebGL can't run) ─────────────────────────
 function hasWebGL() {
   try {
     const probe = document.createElement('canvas');
@@ -314,59 +133,513 @@ function hasWebGL() {
   }
 }
 
+/** Minimal clock with the same surface as Stage, for browsers without WebGL2. */
+class FallbackStage {
+  constructor(duration, { onFrame }) {
+    this.duration = duration;
+    this.onFrame = onFrame;
+    this.phase = 'intro';
+    this.filmTime = 0;
+    this.paused = false;
+    this.worldTime = 0;
+    this.running = true;
+    this.lastNow = performance.now();
+    this._tick = this.tick.bind(this);
+    this.raf = requestAnimationFrame(this._tick);
+  }
+  startFilm() {
+    if (this.phase !== 'intro') return;
+    this.phase = 'film';
+    this.filmTime = 0;
+    this.paused = false;
+    this.lastNow = performance.now();
+    if (this.onFrame) this.onFrame(0, this.phase);
+  }
+  setPaused(v) {
+    const next = !!v;
+    if (this.paused === next) return;
+    this.paused = next;
+    this.lastNow = performance.now();
+  }
+  seek(t) {
+    const time = clamp(Number(t) || 0, 0, this.duration);
+    this.filmTime = time;
+    this.phase = time >= this.duration ? 'ended' : 'film';
+    this.lastNow = performance.now();
+    if (this.onFrame) this.onFrame(time, this.phase);
+  }
+  restart() {
+    this.paused = false;
+    this.seek(0);
+  }
+  launchFireworkAt() {}
+  pulseFriend() {}
+  tick(now) {
+    if (!this.running) return;
+    this.raf = requestAnimationFrame(this._tick);
+    const dtRaw = (now - this.lastNow) / 1000;
+    this.lastNow = now;
+    if (document.hidden) return;
+    const dt = this.paused ? 0 : clamp(dtRaw, 0.001, 0.05);
+    this.worldTime += dt;
+    if (this.phase === 'film' && !this.paused) {
+      this.filmTime += dt;
+      if (this.filmTime >= this.duration) {
+        this.filmTime = this.duration;
+        this.phase = 'ended';
+      }
+    }
+    if (this.onFrame) this.onFrame(this.filmTime, this.phase);
+  }
+  pause() {
+    this.running = false;
+    cancelAnimationFrame(this.raf);
+  }
+  resume() {
+    if (this.running) return;
+    this.running = true;
+    this.lastNow = performance.now();
+    this.raf = requestAnimationFrame(this._tick);
+  }
+}
+
+const intro = $('#intro');
+const rotateEl = $('#rotate');
+const endEl = $('#end');
+const playBtn = $('#btn-play');
+const replayBtn = $('#btn-replay');
+const shareBtn = $('#btn-share');
+const fsBtn = $('#btn-fs');
+
+let stage = null;
 try {
   if (!hasWebGL()) throw new Error('WebGL2 is not supported by this browser.');
-  stage = new Stage(canvas, {
-    chapterEls,
-    chapters,
-    friendCount: config.friends.length,
+  stage = new Stage($('#world'), {
+    worlds: film.worlds,
+    duration: DURATION,
     onFrame,
     onBurst: (power) => audio.burst(power),
   });
-  // hide the chapter rail on extremely narrow screens is CSS; nothing else needed
 } catch (err) {
-  console.warn('[Bloom] WebGL is unavailable, showing the story without the garden.', err);
+  console.warn('[Bloom] WebGL is unavailable, playing the film without the gardens.', err);
   body.classList.add('no-webgl');
-  stage = null;
-  // No scene loop to drive the copy, so run the scroll-linked UI on a light
-  // requestAnimationFrame loop of its own.
-  const fallbackTick = () => {
-    requestAnimationFrame(fallbackTick);
-    if (document.hidden) return;
-    const vh = window.innerHeight;
-    const max = Math.max(1, document.documentElement.scrollHeight - vh);
-    const y = clamp(window.scrollY || 0, 0, max);
-    onFrame(y, y, max, performance.now() / 1000);
-  };
-  requestAnimationFrame(fallbackTick);
+  stage = new FallbackStage(DURATION, { onFrame });
 }
 
-// ── layout listeners ─────────────────────────────────────────────────────────
-window.addEventListener('resize', layout, { passive: true });
-window.addEventListener('orientationchange', () => setTimeout(layout, 120), { passive: true });
-if (window.visualViewport) window.visualViewport.addEventListener('resize', layout, { passive: true });
-if (document.fonts && document.fonts.ready) {
-  document.fonts.ready.then(() => {
-    layout();
-    if (stage && entered) stage.measure();
-  });
-}
-window.addEventListener('load', layout, { once: true });
-layout();
-window.scrollTo(0, 0);
+// small debug / test handle (used by scripts/smoke.mjs)
+window.__bloom = {
+  stage,
+  film,
+  seek: (t) => stage.seek(t),
+  state: () => ({ t: stage.filmTime, phase: stage.phase, paused: stage.paused }),
+};
 
-// ── rail navigation ──────────────────────────────────────────────────────────
-railItems.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const target = document.getElementById(btn.dataset.target);
-    if (!target) return;
-    if (!entered) return;
-    const top = target.offsetTop;
-    window.scrollTo({ top, behavior: reducedMotion ? 'auto' : 'smooth' });
-  });
+// ── playback UI state ────────────────────────────────────────────────────────
+let wantPaused = false;
+let scrubbing = false;
+let rotateOpen = false;
+let allowPortrait = false;
+let lastPhase = null;
+let endShown = false;
+
+function syncPauseUI() {
+  const showPaused = !!(stage && stage.phase === 'film' && stage.paused);
+  body.classList.toggle('is-paused', showPaused);
+  playBtn.setAttribute('aria-label', showPaused ? 'Play film' : 'Pause film');
+}
+
+function applyPaused() {
+  const p = wantPaused || scrubbing || rotateOpen;
+  if (stage) stage.setPaused(p);
+  syncPauseUI();
+  wake();
+}
+
+function togglePlay() {
+  if (!stage) return;
+  if (stage.phase === 'ended') {
+    replay();
+    return;
+  }
+  if (stage.phase !== 'film') return;
+  wantPaused = !wantPaused;
+  applyPaused();
+  if (!wantPaused && soundOn) audio.start();
+}
+
+function replay() {
+  if (!stage) return;
+  wantPaused = false;
+  scrubbing = false;
+  endShown = false;
+  endEl.classList.remove('is-open');
+  endEl.setAttribute('aria-hidden', 'true');
+  body.classList.remove('is-ended');
+  stage.restart();
+  applyPaused();
+  if (soundOn) audio.start();
+  wake();
+}
+
+function showEnd() {
+  if (endShown) return;
+  endShown = true;
+  wantPaused = false;
+  body.classList.remove('is-idle');
+  endEl.classList.add('is-open');
+  endEl.setAttribute('aria-hidden', 'false');
+  body.classList.add('is-ended');
+  syncPauseUI();
+  window.setTimeout(() => {
+    if (endShown && !endEl.contains(document.activeElement)) {
+      try {
+        replayBtn.focus({ preventScroll: true });
+      } catch {
+        replayBtn.focus();
+      }
+    }
+  }, 650);
+}
+
+// ── frame loop: acts, lines, transport ───────────────────────────────────────
+let lastActId = null;
+let lastFill = -1;
+let lastKnob = -1;
+let lastTimeText = '';
+
+function onFrame(t, phase) {
+  // phase changes: intro → film → ended
+  if (phase !== lastPhase) {
+    lastPhase = phase;
+    body.dataset.phase = phase;
+    if (phase === 'ended') showEnd();
+    else if (phase === 'film' && endShown) {
+      endShown = false;
+      endEl.classList.remove('is-open');
+      endEl.setAttribute('aria-hidden', 'true');
+      body.classList.remove('is-ended');
+    }
+  }
+
+  // current act: music chord + fallback sky tint
+  let act = film.acts[0];
+  for (let i = 0; i < film.acts.length; i++) {
+    if (t >= film.acts[i].at) act = film.acts[i];
+  }
+  if (act.id !== lastActId) {
+    lastActId = act.id;
+    body.dataset.act = act.id;
+    audio.setChapter(act.audio);
+  }
+  activeAudioIdx = act.audio;
+
+  // the sparse lines
+  for (let i = 0; i < cueEls.length; i++) {
+    const { cue, el, lns } = cueEls[i];
+    const inWindow = phase !== 'intro' && t > cue.at - 0.05 && t < cue.until + 0.05;
+    if (!inWindow) {
+      if (cueEls[i].visible) {
+        cueEls[i].visible = false;
+        el.style.visibility = 'hidden';
+        for (let k = 0; k < lns.length; k++) {
+          lns[k].alpha = -1;
+          lns[k].ty = 1e9;
+          lns[k].node.style.opacity = '0';
+        }
+      }
+      continue;
+    }
+    if (!cueEls[i].visible) {
+      cueEls[i].visible = true;
+      el.style.visibility = 'visible';
+    }
+    const drift = -Math.min(14, Math.max(0, t - cue.at) * 1.1);
+    for (let k = 0; k < lns.length; k++) {
+      const l = lns[k];
+      const inStart = cue.at + l.delay;
+      const aIn = smoothstep(inStart, inStart + 1.6, t);
+      const aOut = 1 - smoothstep(cue.until - 1.5, cue.until, t);
+      const alpha = aIn * aOut;
+      const ty = (1 - aIn) * 28 - (1 - aOut) * 12;
+      if (Math.abs(alpha - l.alpha) > 0.004) {
+        l.alpha = alpha;
+        l.node.style.opacity = alpha.toFixed(3);
+      }
+      if (Math.abs(ty + drift - l.ty) > 0.3) {
+        l.ty = ty + drift;
+        l.node.style.transform = `translate3d(0, ${l.ty.toFixed(1)}px, 0)`;
+      }
+    }
+  }
+
+  // transport
+  const p = clamp(t / DURATION, 0, 1);
+  if (Math.abs(p - lastFill) > 0.0005) {
+    lastFill = p;
+    trackFill.style.transform = `scaleX(${p.toFixed(4)})`;
+  }
+  if (Math.abs(p - lastKnob) > 0.0005) {
+    lastKnob = p;
+    trackKnob.style.left = `${(p * 100).toFixed(2)}%`;
+    track.setAttribute('aria-valuenow', String(Math.round(t)));
+    track.setAttribute('aria-valuetext', `${fmt(t)} of ${totalLabel}`);
+  }
+  const tt = `${fmt(t)} / ${totalLabel}`;
+  if (tt !== lastTimeText) {
+    lastTimeText = tt;
+    timeEl.textContent = tt;
+  }
+}
+
+// ── transport wiring ─────────────────────────────────────────────────────────
+playBtn.addEventListener('click', () => {
+  togglePlay();
 });
 
-// ── toast ────────────────────────────────────────────────────────────────────
+function seekFromPointer(e) {
+  if (!stage) return;
+  const r = track.getBoundingClientRect();
+  if (r.width <= 0) return;
+  const frac = clamp((e.clientX - r.left) / r.width, 0, 1);
+  stage.seek(frac * DURATION);
+}
+
+track.addEventListener('pointerdown', (e) => {
+  if (!entered || !stage || stage.phase === 'intro') return;
+  if (e.button != null && e.button !== 0) return;
+  e.preventDefault();
+  scrubbing = true;
+  track.classList.add('is-scrubbing');
+  try {
+    track.setPointerCapture(e.pointerId);
+  } catch {
+    /* ignore */
+  }
+  seekFromPointer(e);
+  applyPaused();
+});
+track.addEventListener('pointermove', (e) => {
+  if (!scrubbing) return;
+  seekFromPointer(e);
+});
+const endScrub = () => {
+  if (!scrubbing) return;
+  scrubbing = false;
+  track.classList.remove('is-scrubbing');
+  applyPaused();
+};
+track.addEventListener('pointerup', endScrub);
+track.addEventListener('pointercancel', endScrub);
+track.addEventListener('lostpointercapture', endScrub);
+
+track.addEventListener('keydown', (e) => {
+  if (!stage || stage.phase === 'intro') return;
+  if (e.key === ' ' || e.code === 'Space') {
+    e.preventDefault();
+    e.stopPropagation();
+    togglePlay();
+    return;
+  }
+  let delta = 0;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') delta = -5;
+  else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') delta = 5;
+  else if (e.key === 'Home') {
+    e.preventDefault();
+    e.stopPropagation();
+    stage.seek(0);
+    wake();
+    return;
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    e.stopPropagation();
+    stage.seek(Math.max(0, DURATION - 0.05));
+    wake();
+    return;
+  }
+  if (!delta) return;
+  e.preventDefault();
+  e.stopPropagation();
+  stage.seek(clamp(stage.filmTime + delta, 0, DURATION));
+  wake();
+});
+
+// ── fullscreen & landscape ───────────────────────────────────────────────────
+function isFullscreen() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function lockLandscape() {
+  try {
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      const p = screen.orientation.lock('landscape');
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  } catch {
+    /* not supported (desktop / iOS Safari) — the rotate gate handles phones */
+  }
+}
+
+function requestFullscreenLandscape() {
+  const el = docEl;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) {
+    lockLandscape();
+    return;
+  }
+  try {
+    const p = req.call(el, { navigationUI: 'hide' });
+    if (p && typeof p.then === 'function') p.then(lockLandscape).catch(lockLandscape);
+    else lockLandscape();
+  } catch {
+    lockLandscape();
+  }
+}
+
+function exitFullscreen() {
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  try {
+    const p = exit && exit.call(document);
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}
+
+function toggleFullscreen() {
+  if (isFullscreen()) exitFullscreen();
+  else requestFullscreenLandscape();
+}
+
+function syncFsUI() {
+  const fs = isFullscreen();
+  body.classList.toggle('is-fullscreen', fs);
+  fsBtn.setAttribute('aria-pressed', String(fs));
+  fsBtn.setAttribute('aria-label', fs ? 'Exit fullscreen' : 'Enter fullscreen');
+}
+
+document.addEventListener('fullscreenchange', () => {
+  syncFsUI();
+  syncRotate();
+});
+document.addEventListener('webkitfullscreenchange', () => {
+  syncFsUI();
+  syncRotate();
+});
+fsBtn.addEventListener('click', () => {
+  toggleFullscreen();
+  wake();
+});
+
+// ── portrait rotate gate ─────────────────────────────────────────────────────
+function needsRotate() {
+  return (
+    entered &&
+    !allowPortrait &&
+    !!stage &&
+    stage.phase === 'film' &&
+    window.innerHeight > window.innerWidth * 1.04 &&
+    Math.min(window.innerWidth, window.innerHeight) <= 1024
+  );
+}
+
+function syncRotate() {
+  const need = needsRotate();
+  rotateOpen = need;
+  rotateEl.classList.toggle('is-open', rotateOpen);
+  rotateEl.setAttribute('aria-hidden', String(!rotateOpen));
+  body.classList.toggle('is-rotating', rotateOpen);
+  if (stage && stage.phase === 'film') applyPaused();
+}
+
+$('#btn-portrait').addEventListener('click', () => {
+  allowPortrait = true;
+  syncRotate();
+  wake();
+});
+
+window.addEventListener('resize', () => syncRotate(), { passive: true });
+window.addEventListener(
+  'orientationchange',
+  () => {
+    syncRotate();
+    window.setTimeout(syncRotate, 160);
+  },
+  { passive: true },
+);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', () => syncRotate(), { passive: true });
+
+// ── enter: tap / click anywhere on the cover → fullscreen + landscape + play ─
+function enter() {
+  if (entered) return;
+  entered = true;
+  wake();
+  requestFullscreenLandscape();
+  body.classList.remove('is-intro');
+  body.classList.add('is-film');
+  intro.classList.add('is-leaving');
+  intro.setAttribute('aria-hidden', 'true');
+  window.setTimeout(() => {
+    intro.hidden = true;
+  }, 1200);
+  const startWithSound = soundChoice.checked;
+  soundOn = startWithSound;
+  syncSoundUI();
+  if (startWithSound) {
+    audio.setEnabled(true);
+    audio.start();
+  } else {
+    audio.setEnabled(false);
+  }
+  stage.startFilm();
+  syncRotate();
+  wake();
+}
+
+intro.addEventListener('click', (e) => {
+  if (entered) return;
+  if (e.target && e.target.closest && e.target.closest('.sound-choice')) return;
+  enter();
+});
+
+function isTyping(el) {
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+}
+
+function onKey(e) {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (isTyping(e.target)) return;
+  if (!entered) {
+    if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+      if (e.target && e.target.closest && e.target.closest('.sound-choice')) return;
+      e.preventDefault();
+      enter();
+    }
+    return;
+  }
+  if (e.key === ' ' || e.code === 'Space') {
+    if (e.target && e.target.closest && e.target.closest('button, [role="slider"], a')) return;
+    e.preventDefault();
+    togglePlay();
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (e.target === track || !stage || stage.phase === 'intro') return;
+    e.preventDefault();
+    const step = e.key === 'ArrowLeft' ? -5 : 5;
+    stage.seek(clamp(stage.filmTime + step, 0, DURATION));
+    wake();
+  } else if (e.key === 'm' || e.key === 'M') {
+    setSound(!soundOn);
+    wake();
+  } else if (e.key === 'f' || e.key === 'F') {
+    toggleFullscreen();
+    wake();
+  } else if (e.key === 'Escape' && rotateOpen) {
+    allowPortrait = true;
+    syncRotate();
+  }
+}
+document.addEventListener('keydown', onKey);
+
+// ── closing card actions ─────────────────────────────────────────────────────
 const toastEl = $('#toast');
 let toastTimer = 0;
 function toast(msg) {
@@ -376,40 +649,11 @@ function toast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('is-show'), 3200);
 }
 
-// ── buttons inside the finale ────────────────────────────────────────────────
-function salvo(n = 6) {
-  if (!stage) return;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  for (let i = 0; i < n; i++) {
-    const x = w * (0.16 + Math.random() * 0.68);
-    const y = h * (0.12 + Math.random() * 0.3);
-    setTimeout(() => {
-      if (stage) stage.launchFireworkAt(x, y);
-    }, i * 170);
-  }
-}
-
-story.addEventListener('click', (e) => {
-  const btn = e.target.closest('button');
-  if (!btn) return;
-  if (btn.id === 'btn-fireworks') {
-    salvo(7);
-    if (soundOn) audio.chime(86);
-  } else if (btn.id === 'btn-replay') {
-    window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-  } else if (btn.id === 'btn-share') {
-    shareLetter();
-  }
-});
-
-async function shareLetter() {
+async function shareFilm() {
   const url = window.location.href.split('#')[0];
-  const title = `A New Year letter${toName ? ` for ${toName}` : ''} — Bloom`;
-  const text = 'Seven little chapters for the people who made this year bloom.';
-  // Native share sheets are great on phones/tablets; on desktop browsers
-  // `navigator.share` either doesn't exist or opens an OS dialog, so there we
-  // copy the link and confirm it with a toast instead.
+  const title = `${film.title} — A New Year Film`;
+  const text =
+    'A little New Year film: a beating heart of lilies, a midnight garden, a blue flower and a sky full of fireworks.';
   const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
   if (touch && mobileUA && typeof navigator.share === 'function') {
@@ -428,119 +672,75 @@ async function shareLetter() {
   }
 }
 
-// ── friend cards: light their lantern & star ─────────────────────────────────
-story.addEventListener('pointerenter', (e) => {
-  const card = e.target.closest && e.target.closest('.friend');
-  if (!card || !stage) return;
-  stage.pulseFriend(Number(card.dataset.friend));
-}, true);
-story.addEventListener('focusin', (e) => {
-  const card = e.target.closest && e.target.closest('.friend');
-  if (!card || !stage) return;
-  stage.pulseFriend(Number(card.dataset.friend));
+replayBtn.addEventListener('click', () => {
+  replay();
 });
-story.addEventListener('click', (e) => {
-  const card = e.target.closest && e.target.closest('.friend');
-  if (!card || !stage) return;
-  stage.pulseFriend(Number(card.dataset.friend));
-  if (soundOn) audio.chime();
+shareBtn.addEventListener('click', () => {
+  shareFilm();
 });
 
-// ── tap anywhere to set off a firework ───────────────────────────────────────
+// ── tap the night sky to set off a firework ──────────────────────────────────
 window.addEventListener('pointerdown', (e) => {
   if (!entered || !stage) return;
   if (e.button != null && e.button !== 0) return;
+  if (lastPhase !== 'film') return;
   const el = e.target;
-  if (el.closest && el.closest('button, a, input, label, .friend, .keepsake, .rail, .topbar')) return;
-  const cur = activeIdx >= 0 ? chapters[activeIdx] : null;
-  if (!cur) return;
-  if (cur.kind === 'fireworks' || cur.kind === 'finale') {
+  if (el && el.closest && el.closest('button, a, input, label, .chrome, .intro, .rotate, .end, .toast')) return;
+  if (lastActId === 'midnight' || lastActId === 'wish') {
     stage.launchFireworkAt(e.clientX, e.clientY);
   }
 });
 
-// ── intro / enter ────────────────────────────────────────────────────────────
-const enterBtn = $('#enter');
-function enter() {
-  if (entered) return;
-  entered = true;
-  window.scrollTo(0, 0);
-  docEl.classList.remove('is-locked');
-  // While the intro locks scrolling the page is only one viewport tall, so the
-  // stage has to re-measure the scrollable height now that the story is live.
-  layout();
-  if (stage) stage.measure();
-  body.classList.add('is-entered');
-  intro.classList.add('is-leaving');
-  intro.setAttribute('aria-hidden', 'true');
-  document.removeEventListener('keydown', onKey);
-  setTimeout(() => {
-    intro.hidden = true;
-  }, 1300);
-  if (stage) stage.setEntered(true);
-  if (soundChoice.checked) {
-    setSound(true);
-    audio.start();
-  } else {
-    setSound(false);
-  }
-  setActive(0);
-  // keep keyboard users oriented: move focus to the story once it is visible
-  setTimeout(() => {
-    const main = $('#story');
-    if (main) {
-      main.setAttribute('tabindex', '-1');
-      main.focus({ preventScroll: true });
-    }
-  }, 350);
+// ── idle chrome ──────────────────────────────────────────────────────────────
+let lastActivity = performance.now();
+function wake() {
+  lastActivity = performance.now();
+  if (body.classList.contains('is-idle')) body.classList.remove('is-idle');
 }
-function onKey(e) {
-  if (!entered && (e.key === 'Enter' || e.key === ' ') && (document.activeElement === document.body || document.activeElement === enterBtn)) {
-    e.preventDefault();
-    enter();
-  }
-}
-enterBtn.addEventListener('click', enter);
-document.addEventListener('keydown', onKey);
+window.addEventListener('pointermove', wake, { passive: true });
+window.addEventListener('pointerdown', wake, { passive: true });
+window.addEventListener('touchstart', wake, { passive: true });
+window.addEventListener('keydown', wake);
+window.setInterval(() => {
+  if (!entered || !stage) return;
+  const active = stage.phase === 'film' && !wantPaused && !scrubbing && !rotateOpen;
+  const hover = !!document.querySelector('.chrome:hover, .chrome:focus-within');
+  const idle = active && !hover && performance.now() - lastActivity > 3200;
+  if (body.classList.contains('is-idle') !== idle) body.classList.toggle('is-idle', idle);
+}, 350);
 
-// Topbar brand click → back to the intro/top
-$('.brand').addEventListener('click', (e) => {
-  e.preventDefault();
-  if (!entered) return;
-  window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-});
-
-// ── boot: reveal as soon as two frames are on screen ─────────────────────────
+// ── boot: reveal the cover as soon as a few frames are on screen ─────────────
 const bootStart = performance.now();
 let bootFrames = 0;
+let booted = false;
+function finishBoot(remove) {
+  if (booted) return;
+  booted = true;
+  body.classList.add('is-ready');
+  const boot = $('#boot');
+  if (!boot) return;
+  boot.classList.add('is-done');
+  if (remove) boot.remove();
+  else window.setTimeout(() => boot.remove(), 1000);
+}
 function bootCheck() {
   bootFrames++;
   if (bootFrames >= 3 && performance.now() - bootStart > 300) {
-    if (booted) return;
-    booted = true;
-    body.classList.add('is-ready');
-    const boot = $('#boot');
-    if (boot) {
-      boot.classList.add('is-done');
-      setTimeout(() => boot.remove(), 1000);
-    }
+    finishBoot(false);
     return;
   }
   requestAnimationFrame(bootCheck);
 }
 requestAnimationFrame(bootCheck);
-// Safety net: if WebGL somehow stalls the frame loop, still reveal the letter.
-setTimeout(() => {
-  if (booted) return;
-  booted = true;
-  body.classList.add('is-ready');
-  const boot = $('#boot');
-  if (boot) boot.remove();
-}, 6000);
+window.setTimeout(() => finishBoot(true), 6000);
 
-// Pause the render loop when the tab is hidden for a long time (saves battery).
+// ── battery: pause the render loop while the tab is hidden ───────────────────
 document.addEventListener('visibilitychange', () => {
   if (!stage) return;
   if (document.hidden) stage.pause();
   else stage.resume();
 });
+
+// keep the pause icon honest if the film ends while paused (scrubbed to the end)
+// and let `reducedMotion` be read by CSS if ever needed
+if (reducedMotion) body.classList.add('is-reduced');

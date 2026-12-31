@@ -1,31 +1,34 @@
 <!doctype html>
-<html lang="en" class="is-locked">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#05040c" />
     <meta
       name="description"
-      content="Bloom — a New Year letter in seven chapters. A living heart of spider lilies, a moonlit garden, a blue flower and fireworks for the friends who made the year unforgettable."
+      content="Bloom — a New Year film. A beating heart of spider lilies, a midnight garden, a blue flower, a lake of lanterns and a sky of fireworks. Tap anywhere to watch in fullscreen landscape."
     />
-    <meta property="og:title" content="Bloom — A New Year Letter" />
+    <meta property="og:title" content="Bloom — A New Year Film" />
     <meta
       property="og:description"
-      content="Seven little chapters for the people who made this year bloom. Scroll slowly. Stay a while."
+      content="A five-minute New Year film in four worlds. Turn the sound on, go fullscreen, and let it play."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>Bloom — A New Year Letter</title>
+    <title>Bloom — A New Year Film</title>
   </head>
-  <body>
+  <body class="is-intro">
     <canvas id="world" aria-hidden="true"></canvas>
     <div id="wash" aria-hidden="true"></div>
     <div id="grain" aria-hidden="true"></div>
 
-    <!-- top bar -->
-    <header class="topbar" id="topbar">
-      <a class="brand" href="#top" aria-label="Bloom — back to the beginning">
+    <!-- the sparse lines of the film (injected by main.js) -->
+    <div class="lines" id="lines"></div>
+
+    <!-- film chrome: brand, sound, fullscreen -->
+    <header class="chrome chrome--top" id="chrome-top">
+      <div class="brand" aria-label="Bloom — A New Year Film">
         <svg class="brand__mark" viewBox="0 0 40 40" aria-hidden="true">
           <g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
             <path d="M20 20C14 11 8 9 6 12c-2 3 3 8 14 8" />
@@ -38,53 +41,75 @@
           <circle cx="20" cy="20" r="2.4" fill="currentColor" />
         </svg>
         <span class="brand__name">Bloom</span>
-        <span class="brand__sep"></span>
-        <span class="brand__sub">A New Year Letter</span>
-      </a>
-      <div class="topbar__right">
-        <span class="topbar__count" id="chapter-count" aria-hidden="true">01 / 07</span>
-        <span class="topbar__years" id="topbar-years">2026 → 2027</span>
-        <button class="sound" id="sound-toggle" type="button" aria-pressed="true" aria-label="Toggle ambient sound">
-          <span class="sound__bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span class="sound__label">Sound on</span>
+        <span class="brand__sep" aria-hidden="true"></span>
+        <span class="brand__sub">A New Year Film</span>
+      </div>
+      <div class="chrome__right">
+        <button class="chip" id="btn-sound" type="button" aria-pressed="true" aria-label="Mute sound">
+          <span class="chip__bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="chip__label" id="sound-label">Sound on</span>
+        </button>
+        <button class="chip chip--icon" id="btn-fs" type="button" aria-label="Enter fullscreen" aria-pressed="false">
+          <svg class="icon icon--expand" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <svg class="icon icon--shrink" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
         </button>
       </div>
     </header>
 
-    <!-- chapter rail -->
-    <nav class="rail" id="rail" aria-label="Chapters"></nav>
+    <!-- film chrome: transport -->
+    <footer class="chrome chrome--bottom" id="chrome-bottom">
+      <button class="ctrl" id="btn-play" type="button" aria-label="Pause film">
+        <svg class="icon icon--pause" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8.5 5.5v13M15.5 5.5v13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+        </svg>
+        <svg class="icon icon--play" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 5.2l11 6.8-11 6.8z" fill="currentColor" />
+        </svg>
+      </button>
+      <div
+        class="track"
+        id="track"
+        role="slider"
+        tabindex="0"
+        aria-label="Film progress"
+        aria-valuemin="0"
+        aria-valuemax="300"
+        aria-valuenow="0"
+      >
+        <span class="track__rail" aria-hidden="true"><span class="track__fill" id="track-fill"></span></span>
+        <span class="track__knob" id="track-knob" aria-hidden="true"></span>
+      </div>
+      <span class="time" id="time" aria-hidden="true">0:00 / 5:00</span>
+    </footer>
 
-    <!-- scroll progress -->
-    <div class="progress" aria-hidden="true"><span id="progress-bar"></span></div>
-
-    <!-- story chapters injected by ui.js -->
-    <main id="story"></main>
-
-    <!-- intro -->
+    <!-- cover / poster -->
     <section class="intro" id="intro" aria-labelledby="intro-title">
       <div class="intro__glow" aria-hidden="true"></div>
       <div class="intro__inner">
         <p class="intro__kicker rv" style="--d: 0ms">
           <span class="ornament" aria-hidden="true">✳</span>
-          <span>A New Year Letter</span>
-          <span class="dot"></span>
+          <span>A New Year Film</span>
+          <span class="dot" aria-hidden="true"></span>
           <span id="intro-year">2027</span>
         </p>
-        <p class="intro__to rv" id="intro-to" style="--d: 80ms" hidden></p>
-        <h1 class="intro__title rv" id="intro-title" style="--d: 140ms">
-          For the ones who made<br />
-          <span class="intro__year" id="intro-prev-year">2026</span> <em>bloom.</em>
-        </h1>
-        <p class="intro__sub rv" style="--d: 260ms">
-          Seven little chapters for the people who turned an ordinary year into something worth
-          remembering.
+        <h1 class="intro__title rv" id="intro-title" style="--d: 120ms">Bloom</h1>
+        <p class="intro__sub rv" style="--d: 250ms">
+          For everyone who made <span id="intro-prev-year">2026</span> mean something. A film in four
+          worlds — sound on, lights off.
         </p>
         <div class="intro__actions rv" style="--d: 380ms">
-          <button class="btn btn--primary" id="enter" type="button">
-            <span class="btn__label">Open the letter</span>
-            <svg class="btn__arrow" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+          <button class="enter" id="enter" type="button" aria-label="Begin the film in fullscreen landscape">
+            <span class="enter__orb" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M7.5 5.2l11 6.8-11 6.8z" fill="currentColor" /></svg>
+            </span>
+            <span class="enter__text">
+              <strong>Tap anywhere to begin</strong>
+              <span>Plays fullscreen in landscape <i>·</i> 5 minutes</span>
+            </span>
           </button>
           <label class="sound-choice" for="sound-choice">
             <input type="checkbox" id="sound-choice" checked />
@@ -92,13 +117,46 @@
             <span class="sound-choice__text">Sound on</span>
           </label>
         </div>
-        <p class="intro__meta rv" style="--d: 480ms">
-          Scroll slowly <span>·</span> about 4 minutes <span>·</span> best in landscape
-        </p>
       </div>
       <div class="intro__foot">
         <span id="intro-foot-left">2026 → 2027</span>
-        <span>Made of light, code &amp; a little nostalgia</span>
+        <span>Headphones recommended</span>
+      </div>
+    </section>
+
+    <!-- rotate gate (portrait screens, after the film has begun) -->
+    <section class="rotate" id="rotate" aria-hidden="true" aria-labelledby="rotate-title">
+      <div class="rotate__inner">
+        <svg class="rotate__phone" viewBox="0 0 96 96" aria-hidden="true">
+          <rect x="34" y="14" width="28" height="56" rx="7" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M44 62h8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          <path d="M16 42a33 33 0 0 1 10-22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          <path d="M20 13l6 7-8 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M80 54a33 33 0 0 1-10 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          <path d="M76 83l-6-7 8-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <p class="rotate__kicker">One small thing</p>
+        <h2 class="rotate__title" id="rotate-title">Turn your phone <em>sideways.</em></h2>
+        <p class="rotate__sub">This film is painted for landscape. The story is holding its breath until you rotate.</p>
+        <button class="btn btn--ghost" id="btn-portrait" type="button">Play in portrait anyway</button>
+      </div>
+    </section>
+
+    <!-- closing card -->
+    <section class="end" id="end" aria-hidden="true" aria-labelledby="end-title">
+      <div class="end__inner">
+        <p class="end__kicker"><span class="ornament" aria-hidden="true">✳</span> <span id="end-years">2026 → 2027</span></p>
+        <h2 class="end__title" id="end-title">Happy New Year,<br /><em>you wonderful people.</em></h2>
+        <div class="end__actions">
+          <button class="btn btn--primary" id="btn-replay" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12a7 7 0 1 0 2.2-5.1M5 4.5V8h3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Watch again</span>
+          </button>
+          <button class="btn btn--ghost" id="btn-share" type="button">Share this film</button>
+        </div>
+        <p class="end__foot">Made of light, code &amp; a little nostalgia</p>
       </div>
     </section>
 
@@ -124,8 +182,8 @@
 
     <noscript>
       <div class="noscript">
-        <h1>Bloom — A New Year Letter</h1>
-        <p>This letter unfolds with JavaScript. Please enable it to walk through the garden.</p>
+        <h1>Bloom — A New Year Film</h1>
+        <p>This film needs JavaScript to play. Please enable it and open the page again.</p>
       </div>
     </noscript>
 

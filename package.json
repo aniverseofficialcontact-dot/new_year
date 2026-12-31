@@ -3,7 +3,7 @@
   "private": true,
   "version": "2.0.0",
   "type": "module",
-  "description": "Bloom — an interactive New Year letter in seven chapters.",
+  "description": "Bloom — a five-minute New Year film that plays itself, fullscreen in landscape.",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",

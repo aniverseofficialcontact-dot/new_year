@@ -1031,9 +1031,29 @@ export class LakeScene {
     this.fireworks.setViewport(csW, csH, pixelRatio, this.camera.fov || 40);
   }
 
-  /** Light up one friend's lantern + star. */
+  /** Light up one lantern + its star. */
   pulseFriend(index) {
     if (index >= 0 && index < this.pulses.length) this.pulses[index] = 1;
+  }
+
+  /** Clear fireworks and re-arm the show (used when the film is replayed). */
+  reset() {
+    const fw = this.fireworks;
+    if (fw) {
+      fw.rockets.length = 0;
+      fw.particles.length = 0;
+      fw.life.fill(0);
+      fw.alpha.fill(0);
+      fw.cursor = 0;
+    }
+    for (let i = 0; i < this.pulses.length; i++) this.pulses[i] = 0;
+    this.fwActive = false;
+    this.fwClock = 0;
+    this.nextLaunch = 0;
+    this.launchIndex = 0;
+    this.rnd = makeRng(2027 + 1);
+    this.waterMat.uniforms.uFlash.value = 0;
+    this.smoothU = 0;
   }
 
   /** Launch a user firework towards a screen point. */

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, damp, isLowPower } from './utils.js';
+import { clamp, damp, isLowPower, smoothstep } from './utils.js';
 import { HeartScene } from '../scenes/HeartScene.js';
 import { GardenScene } from '../scenes/GardenScene.js';
 import { BlueFlowerScene } from '../scenes/BlueFlowerScene.js';
@@ -8,16 +8,22 @@ import { LakeScene } from '../scenes/LakeScene.js';
 const SCENE_ORDER = ['heart', 'garden', 'blue', 'lake'];
 
 /**
- * Stage owns the renderer, the scroll clock and the four worlds.
- * Scenes cross-dissolve by alpha when their chapters meet; the camera glides
- * on damped scroll so even a fast flick feels like a crane move.
+ * Stage owns the renderer, the film clock and the four worlds.
+ *
+ * Before the film starts it quietly screens the heart like a poster. Once
+ * `startFilm()` is called the clock runs by itself from 0 to `duration`; each
+ * world is fed a local 0–1 progress and a cross-dissolve weight, so the whole
+ * piece plays like one long take with lap-dissolves between worlds. When the
+ * clock reaches the end the phase becomes 'ended' and the lake keeps living
+ * behind the closing card until the film is replayed.
  */
 export class Stage {
-  constructor(canvas, { chapterEls, chapters, friendCount = 6, onFrame, onBurst }) {
+  constructor(canvas, { worlds, duration, onFrame, onEnd, onBurst }) {
     this.canvas = canvas;
-    this.chapterEls = chapterEls;
-    this.chapters = chapters;
+    this.worlds = worlds;
+    this.duration = duration;
     this.onFrame = onFrame;
+    this.onEnd = onEnd;
     this.onBurst = onBurst;
 
     this.lowPower = isLowPower();
@@ -47,24 +53,25 @@ export class Stage {
       heart: new HeartScene({ aspect, lowPower: this.lowPower }),
       garden: new GardenScene({ aspect, lowPower: this.lowPower }),
       blue: new BlueFlowerScene({ aspect, lowPower: this.lowPower }),
-      lake: new LakeScene({ aspect, lowPower: this.lowPower, friends: friendCount }),
+      lake: new LakeScene({ aspect, lowPower: this.lowPower }),
     };
-
     if (this.scenes.lake) this.scenes.lake.audioBurst = onBurst || null;
 
-    this.time = 0;
+    // intro → film → ended
+    this.phase = 'intro';
+    this.filmTime = 0;
+    this.paused = false;
+    /** visual clock: only advances while the film is not paused */
+    this.worldTime = 0;
     this.lastNow = performance.now();
-    this.smoothY = window.scrollY || 0;
-    this.rawY = this.smoothY;
+    this._endedNotified = false;
+
     this.pointerRaw = { x: 0, y: 0 };
     this.pointer = { x: 0, y: 0 };
     this.fpsAccum = 0;
     this.fpsFrames = 0;
     this.qualityCooldown = 4.5;
     this.running = true;
-    this.entered = false;
-    this.ranges = {};
-    this.maxScroll = 1;
 
     this._onResize = () => this.resize();
     this._onPointerMove = (e) => {
@@ -72,52 +79,18 @@ export class Stage {
       this.pointerRaw.x = (e.clientX / this.cssW) * 2 - 1;
       this.pointerRaw.y = -((e.clientY / this.cssH) * 2 - 1);
     };
-    this._onVisibility = () => {
-      this.lastNow = performance.now();
+    this._onPointerLeave = () => {
+      this.pointerRaw.x = 0;
+      this.pointerRaw.y = 0;
     };
     window.addEventListener('resize', this._onResize, { passive: true });
     window.addEventListener('pointermove', this._onPointerMove, { passive: true });
-    document.addEventListener('visibilitychange', this._onVisibility);
+    document.addEventListener('pointerleave', this._onPointerLeave, { passive: true });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', this._onResize, { passive: true });
 
-    this.measure();
     this.resize();
     this._tick = this.tick.bind(this);
     this.raf = requestAnimationFrame(this._tick);
-  }
-
-  measure() {
-    this.maxScroll = Math.max(1, document.documentElement.scrollHeight - this.cssH);
-    const tops = this.chapterEls.map((el) => el.offsetTop);
-    const byScene = {};
-    this.chapterEls.forEach((el, i) => {
-      const scene = this.chapters[i].scene;
-      const top = tops[i];
-      if (!byScene[scene]) byScene[scene] = { start: top, end: top };
-      else {
-        byScene[scene].start = Math.min(byScene[scene].start, top);
-        byScene[scene].end = Math.max(byScene[scene].end, top);
-      }
-    });
-    // A world's timeline runs from the top of its first chapter to the top of
-    // the next world's first chapter (or the end of the scroll for the last
-    // world). That way adjacent worlds hand over exactly at their boundary and
-    // the final world still reaches progress 1 at the bottom of the page.
-    for (let k = 0; k < SCENE_ORDER.length; k++) {
-      const name = SCENE_ORDER[k];
-      const r = byScene[name];
-      if (!r) continue;
-      let next = null;
-      for (let j = k + 1; j < SCENE_ORDER.length; j++) {
-        if (byScene[SCENE_ORDER[j]]) {
-          next = byScene[SCENE_ORDER[j]];
-          break;
-        }
-      }
-      r.end = next ? next.start : this.maxScroll;
-      if (r.end <= r.start) r.end = r.start + 1;
-    }
-    this.ranges = byScene;
   }
 
   resize() {
@@ -133,7 +106,8 @@ export class Stage {
       const s = this.scenes[name];
       s.resize(aspect, this.dpr, w, h);
     }
-    this.measure();
+    this.pointerRaw.x = 0;
+    this.pointerRaw.y = 0;
   }
 
   applyQuality(q) {
@@ -147,26 +121,79 @@ export class Stage {
     }
   }
 
-  /** Current conversation between canvas and UI. */
-  sceneState(y, vh) {
-    const fade = 0.26 * vh;
+  /** Which worlds are on screen at film time `t`, with their weight and local progress. */
+  sceneStateAt(t) {
+    if (this.phase === 'intro') {
+      return [{ name: 'heart', weight: 1, u: 0.02, scene: this.scenes.heart }];
+    }
     const out = [];
-    SCENE_ORDER.forEach((name, idx) => {
-      const r = this.ranges[name];
-      if (!r) return;
-      let win = 1;
-      let wout = 1;
-      if (idx > 0) win = clamp((y - (r.start - fade)) / (2 * fade), 0, 1);
-      if (idx < SCENE_ORDER.length - 1) wout = 1 - clamp((y - (r.end - fade)) / (2 * fade), 0, 1);
-      // smoothstep both
-      win = win * win * (3 - 2 * win);
-      wout = wout * wout * (3 - 2 * wout);
-      const weight = win * wout;
+    for (const w of this.worlds) {
+      let weight = 1;
+      if (w.fadeIn > 0) weight *= smoothstep(w.start, w.start + w.fadeIn, t);
+      if (w.fadeOut > 0) weight *= 1 - smoothstep(w.end - w.fadeOut, w.end, t);
       if (weight > 0.001) {
-        out.push({ name, weight, u: clamp((y - r.start) / Math.max(1, r.end - r.start), 0, 1), scene: this.scenes[name] });
+        const u = clamp((t - w.start) / Math.max(0.001, w.end - w.start), 0, 1);
+        out.push({ name: w.name, weight, u, scene: this.scenes[w.name] });
       }
-    });
+    }
     return out;
+  }
+
+  /** Jump each scene's internal smoothing to its current target (used on seek/replay). */
+  snapScenes(t = this.filmTime) {
+    for (const w of this.worlds) {
+      const s = this.scenes[w.name];
+      if (s && 'smoothU' in s) {
+        s.smoothU = clamp((t - w.start) / Math.max(0.001, w.end - w.start), 0, 1);
+      }
+    }
+  }
+
+  startFilm() {
+    if (this.phase !== 'intro') return;
+    this.phase = 'film';
+    this.filmTime = 0;
+    this.paused = false;
+    this._endedNotified = false;
+    this.qualityCooldown = 4.5;
+    this.lastNow = performance.now();
+    if (this.onFrame) this.onFrame(this.filmTime, this.phase);
+  }
+
+  setPaused(v) {
+    const next = !!v;
+    if (this.paused === next) return;
+    this.paused = next;
+    this.lastNow = performance.now();
+  }
+
+  togglePause() {
+    if (this.phase !== 'film') return this.paused;
+    this.setPaused(!this.paused);
+    return this.paused;
+  }
+
+  /** Seek to a film time (seconds). Used by replay and by the smoke test. */
+  seek(t) {
+    const time = clamp(Number(t) || 0, 0, this.duration);
+    this.filmTime = time;
+    if (this.phase === 'intro') this.phase = 'film';
+    this.phase = time >= this.duration ? 'ended' : 'film';
+    this._endedNotified = false;
+    if (time <= 0.001 && this.scenes.lake && this.scenes.lake.reset) this.scenes.lake.reset();
+    this.snapScenes(time);
+    this.lastNow = performance.now();
+    if (this.phase === 'ended' && !this._endedNotified) {
+      this._endedNotified = true;
+      if (this.onEnd) this.onEnd();
+    }
+    if (this.onFrame) this.onFrame(this.filmTime, this.phase);
+  }
+
+  restart() {
+    if (this.scenes.lake && this.scenes.lake.reset) this.scenes.lake.reset();
+    this.paused = false;
+    this.seek(0);
   }
 
   launchFireworkAt(clientX, clientY) {
@@ -185,20 +212,25 @@ export class Stage {
     const dtRaw = (now - this.lastNow) / 1000;
     this.lastNow = now;
     if (document.hidden) return;
-    const dt = clamp(dtRaw, 0.001, 0.05);
-    this.time += dt;
+    const dtReal = clamp(dtRaw, 0.001, 0.05);
+    // paused: dt = 0 freezes every world (and the fireworks mid-air) like a film
+    const dt = this.paused ? 0 : dtReal;
+    this.worldTime += dt;
 
-    const rawY = clamp(window.scrollY || 0, 0, this.maxScroll);
-    this.rawY = rawY;
-    const lambda = this.reducedMotion ? 14 : 4.4;
-    this.smoothY = damp(this.smoothY, rawY, lambda, dt);
-    if (Math.abs(this.smoothY - rawY) < 0.05) this.smoothY = rawY;
-    const pLambda = 1 - Math.exp(-dt * 3.2);
+    if (this.phase === 'film' && !this.paused) {
+      this.filmTime += dt;
+      if (this.filmTime >= this.duration) {
+        this.filmTime = this.duration;
+        this.phase = 'ended';
+        this._endedNotified = false;
+      }
+    }
+
+    const pLambda = 1 - Math.exp(-dtReal * 3.2);
     this.pointer.x += (this.pointerRaw.x - this.pointer.x) * pLambda;
     this.pointer.y += (this.pointerRaw.y - this.pointer.y) * pLambda;
 
-    const vh = this.cssH;
-    const states = this.sceneState(this.smoothY, vh);
+    const states = this.sceneStateAt(this.filmTime);
     // draw the incoming (heavier) world last so the dissolve feels like a lap-dissolve
     states.sort((a, b) => a.weight - b.weight || SCENE_ORDER.indexOf(a.name) - SCENE_ORDER.indexOf(b.name));
 
@@ -206,7 +238,7 @@ export class Stage {
     for (const st of states) {
       this.renderer.clearDepth();
       st.scene.update({
-        time: this.time,
+        time: this.worldTime,
         dt,
         u: st.u,
         weight: st.weight,
@@ -219,7 +251,7 @@ export class Stage {
       this.renderer.render(st.scene.three, st.scene.camera);
     }
 
-    // adaptive resolution: if the device struggles, quietly lower pixel ratio
+    // adaptive resolution: if the device struggles mid-film, lower the pixel ratio quietly
     this.fpsAccum += dtRaw;
     this.fpsFrames++;
     if (this.qualityCooldown > 0) this.qualityCooldown -= dtRaw;
@@ -229,19 +261,18 @@ export class Stage {
       this.fpsFrames = 0;
       if (this.lastFps != null) this.lastFps = this.lastFps * 0.5 + fps * 0.5;
       else this.lastFps = fps;
-      if (this.qualityCooldown <= 0 && fps < 42 && this.quality > 0.6 && this.entered) {
+      if (this.qualityCooldown <= 0 && fps < 42 && this.quality > 0.6 && this.phase === 'film' && !this.paused) {
         this.applyQuality(Math.max(0.6, this.quality * 0.84));
         this.qualityCooldown = 5;
       }
     }
 
-    if (this.onFrame) this.onFrame(rawY, this.smoothY, this.maxScroll, this.time);
-  }
+    if (this.phase === 'ended' && !this._endedNotified) {
+      this._endedNotified = true;
+      if (this.onEnd) this.onEnd();
+    }
 
-  setEntered(v) {
-    this.entered = v;
-    this.lastNow = performance.now();
-    this.qualityCooldown = 4.5;
+    if (this.onFrame) this.onFrame(this.filmTime, this.phase);
   }
 
   pause() {

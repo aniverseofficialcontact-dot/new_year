@@ -1,53 +1,88 @@
-# Bloom — a New Year letter in seven chapters
+# Bloom — a New Year film
 
-An interactive, scroll-driven New Year 2027 greeting for the friends who made 2026
-worth remembering. Seven chapters, four hand-built WebGL worlds, one long cinematic
-camera move through the whole night — from a beating heart of spider lilies, through
-a moonlit garden and a single blue flower, out onto a lake of floating lanterns,
-midnight fireworks and a finale wish.
+A five-minute New Year 2027 short film that plays itself. Four hand-built WebGL worlds,
+one continuous cinematic camera move and only a handful of luminous lines that drift
+through the scene — from a beating heart of spider lilies, through a moonlit garden and
+a single blue flower, out onto a lake of floating lanterns, midnight fireworks and a
+finale wish.
 
-Everything is procedural: no images, videos or model files are loaded at runtime.
-Three.js, the two variable fonts and the app are bundled by Vite into a fully static
-site, so it can be hosted anywhere (the included blueprint is for Render's free
-static tier).
+Touch or click the cover and the film goes **fullscreen in landscape** and starts on its
+own: no scrolling, no clicking through chapters, no names or personal cards. Everything
+is procedural — no images, videos or model files are loaded at runtime. Three.js, the
+two variable fonts and the app are bundled by Vite into a fully static site, so it can
+be hosted anywhere (the included blueprint is for Render's free static tier).
 
-## The story
+## The film
 
-| # | Chapter | World | What happens |
-|---|---------|-------|--------------|
-| 01 | The Heart | `HeartScene` | 5,736 spider lilies on a curved hill fold into a slowly beating heart, while the camera cranes and orbits around it. |
-| 02 | The Garden | `GardenScene` | The camera glides down a flower-lined path through a field of lilies, buds and fireflies. |
-| 03 | The Keepsakes | `GardenScene` | The dolly continues through the meadow while four glass cards list the small memories the year was made of. |
-| 04 | The Blue Flower | `BlueFlowerScene` | A single blue flower rises from still water. The camera circles it low, its reflection breaking across the ripples. |
-| 05 | The Lanterns | `LakeScene` | The camera trucks across a moonlit lake; lanterns drift on the water and a heart drawn in six stars and stardust hangs in the sky. Hover or tap a friend's card to light their lantern and star. |
-| 06 | Midnight | `LakeScene` | The camera cranes up and pulls back as fireworks bloom over the lake. Tap or click anywhere to set off your own. |
-| 07 | The Wish | `LakeScene` | A wide finale shot with a full salvo, the closing wish, a share button and a replay button. |
+| Time | Act | World | What happens |
+|------|-----|-------|--------------|
+| 0:00 | The Heart | `HeartScene` | 5,736 spider lilies on a curved hill fold into a slowly beating heart while the camera cranes and orbits around it. |
+| 0:50 | The Garden | `GardenScene` | The camera glides down a flower-lined path through a field of lilies, buds and fireflies. |
+| 1:23 | The Meadow | `GardenScene` | The dolly continues on through the open meadow, flowers swaying on both sides. |
+| 2:00 | The Blue Flower | `BlueFlowerScene` | A single blue flower rises from still water; the camera circles it low as its reflection breaks across the ripples. |
+| 2:50 | The Lanterns | `LakeScene` | The camera trucks across a moonlit lake — lanterns drift on the water and a heart drawn in six stars hangs in the sky. |
+| 3:33 | Midnight | `LakeScene` | The camera cranes up and pulls back as fireworks bloom over the lake. Tap the night sky to set off your own. |
+| 4:34 | The Wish | `LakeScene` | A wide finale shot, a full salvo and the closing wish. |
+| 5:00 | Closing card | `LakeScene` | "Happy New Year, you wonderful people." with **Watch again** and **Share this film**. |
 
-Above the worlds: an intro "letter cover", a scroll progress bar, a chapter rail for
-jumping between chapters, optional generative ambient sound (Web Audio, no audio
-files), share and replay buttons.
+Between the scenes the worlds lap-dissolve into each other while a generative ambient
+score (Web Audio, no audio files) changes chord with every act, and eleven sparse lines
+arrive one at a time, embedded in the landscape rather than sitting in boxes.
+
+### Before the film starts
+
+The cover is a poster over the living heart scene. **Click or tap anywhere on it** (or
+press Enter / Space) and the page asks the browser for fullscreen and, where supported,
+locks the screen orientation to landscape. On a phone still held upright, a quiet
+"Turn your phone sideways" gate holds the film paused until the device is rotated —
+there is a "Play in portrait anyway" escape hatch. Desktop browsers are unaffected.
+The "Sound on" switch on the cover decides whether the score starts with the film.
+
+### While it plays
+
+- **Auto-hiding chrome** — brand, sound and fullscreen chips at the top, play/pause,
+  a draggable progress track and the time at the bottom. They fade away after a few
+  idle seconds and return on any pointer or key activity; the cursor hides with them.
+- **Transport** — click or drag the track to seek, the round button to pause/resume.
+- **Fireworks** — in *Midnight* and *The Wish*, tapping or clicking the night sky
+  launches an extra firework from that spot.
+- **End card** — replay from 0:00 or share (native share sheet on mobile, clipboard on
+  desktop, with a toast confirmation).
+
+### Keyboard shortcuts
+
+| Key | Action |
+|-----|--------|
+| Enter / Space (on the cover) | Begin the film in fullscreen landscape |
+| Space | Pause / resume (when the track is not focused) |
+| ← / → | Skip 5 seconds back / forward |
+| Home / End (track focused) | Jump to the start / end |
+| M | Mute / unmute |
+| F | Enter / exit fullscreen |
+| Esc (on the rotate gate) | Continue in portrait |
 
 ## Personalise it
 
-Open **`src/content.js`** — it is the single place for every word on the site.
+Open **`src/content.js`** — it is the single place for every word and time in the film.
 
-- **Sign the letter** — set `from: 'Your Name'` in `config` (renders "With love, Your Name." at the end).
-- **Address it to someone** — set `to: 'Their Name'` in `config` (renders "Dear Their Name," on the intro).
-- **Friends** — edit the six entries in `config.friends`. Each has an optional `name`, a
-  `title` and a `note`. The same six entries light the six lanterns and the six stars of
-  the constellation in The Lanterns, so the count, names and notes always match.
-- **Keepsakes** — edit `config.keepsakes` (icon: `spark`, `moon`, `laugh` or `road`).
-- **Chapters** — headings, leads, tags, quotes, toasts and the year numbers live in
-  `chapters` below `config`. `height` is each chapter's scroll length in `vh`.
-- **Colours / type** — CSS custom properties at the top of `src/style.css`.
+- **Years** — `film.previousYear` and `film.year` (cover, footer and closing card).
+- **Length** — `film.duration` (seconds). The total is shown on the cover and transport.
+- **Worlds** — `film.worlds`: each world's `start`, `end` and dissolve lengths
+  (`fadeIn` / `fadeOut`). Its local progress `u` (0 → 1) runs from `start` to `end`, so a
+  longer range is a slower camera move.
+- **Acts** — `film.acts`: when the music changes chord (and which tint the no-WebGL
+  fallback uses). `audio` indexes the chords in `src/core/audio.js` (0–6).
+- **Lines** — `film.cues`: each has `at`, `until`, `pos`, `size`, `tone` and `html`.
+  Every `.ln` inside `html` is one line; a larger `--d` delay (e.g. `--d:800ms`) makes
+  the lines arrive one after another. Available `pos` values: `left`, `right`, `sky`,
+  `highleft`, `low`, `lowleft`, `cap-right`; `size`: `xl`, `lg`, `md`, `cap`; `tone`:
+  `rose`, `cream`, `blue`, `gold`, `mint`, `amber` (see `src/style.css`).
 
-You can also personalise a single shared link without touching the code:
+The lake's internal beats are tied to its local progress, so if you change `worlds`,
+update the note at the top of `src/content.js`: fireworks begin when the lake's
+`u > 0.33` and the finale salvo when `u > 0.80`.
 
-```
-https://your-site.onrender.com/?from=Alex&to=Sam
-```
-
-`from` and `to` are trimmed, stripped of angle brackets/braces and capped at 40 characters.
+Colours and typography live in the CSS custom properties at the top of `src/style.css`.
 
 ## Run locally
 
@@ -66,15 +101,27 @@ npm run preview    # serve the production build locally
 Microsoft Edge through `playwright-core` and checks:
 
 - boot and WebGL setup, with zero console errors;
-- every chapter's copy fades in, stays inside the viewport and never overflows horizontally;
-- chapter rail navigation, scroll count and progress;
-- the friends cards and their hover state, the fireworks tap, sound toggle, share toast and replay button;
-- a second pass on a phone-sized viewport (390 × 844).
+- the cover click starts the film, dismisses the cover and asks for fullscreen and a
+  landscape orientation lock;
+- the clock runs, auto-hiding chrome fades out and returns, pause/resume, scrubbing by
+  dragging the track, arrow/space keyboard control, sound toggle and fullscreen button;
+- all eleven lines at chosen film times across desktop (1440 × 900): every line is fully
+  visible, inside the viewport, with no other line showing and no horizontal overflow;
+- tapping the sky sets off extra fireworks, the closing card opens at 5:00 with its
+  buttons in frame, share shows its toast and **Watch again** restarts the film;
+- a phone pass (390 × 844): the fullscreen/landscape request, the rotate gate pausing
+  the film, "Play in portrait anyway", portrait-safe framing, then rotating to
+  844 × 390 landscape for framing and the closing card;
+- a second browser launched with WebGL disabled: the no-WebGL fallback clock, tinted
+  per-act skies and the same lines.
 
 Screenshots and logs are written to `scripts/out/` (git-ignored). Useful environment
 variables: `EDGE_PATH` (browser executable), `GL=swiftshader|d3d11` (force a WebGL
-backend), `SKIP_MOBILE=1` (skip the phone pass). It needs Microsoft Edge installed,
-or set `EDGE_PATH` to another Chromium browser.
+backend), `SKIP_MOBILE=1` (skip the phone pass), `SKIP_FALLBACK=1` (skip the no-WebGL
+pass). It needs Microsoft Edge installed, or set `EDGE_PATH` to another Chromium browser.
+
+For debugging, the page exposes a small `window.__bloom` handle (`stage`, `film`,
+`seek(t)`, `state()`), which the smoke test uses to jump around the film.
 
 ## Deploy on Render
 
@@ -84,6 +131,7 @@ The repository contains a Render Blueprint (`render.yaml`) describing one static
 2. In [Render](https://dashboard.render.com/): **New → Blueprint**.
 3. Pick this repository and click **Apply**. Render creates the static site
    `bloom-new-year`:
+   - runtime: static
    - build command: `npm ci && npm run build`
    - publish directory: `./dist`
    - Node version: from `.node-version` (22)
@@ -99,9 +147,12 @@ single-page rewrite to `index.html`.
 ## How it is built
 
 - **Vite + vanilla ES modules + Three.js (WebGL2)** — no UI framework, no runtime assets.
-- **Scroll as a timeline** — the page is a tall story; a fixed canvas renders underneath
-  it. Each of the four scenes owns a scroll range and gets a cross-faded `u` (0–1) and
-  weight, with a second-order damped scroll value so fast flicks still feel smooth.
+- **Time as a timeline** — `Stage` is a film clock (`intro → film → ended`). It feeds
+  each of the four scenes a local 0–1 progress and a weight computed from the world's
+  `start`, `end`, `fadeIn` and `fadeOut`, so the worlds cross-dissolve like one long
+  take. Pausing sets `dt = 0`, which freezes every world and even the fireworks in
+  mid-air; seeking snaps each scene's smoothing to its target and restarts the lake's
+  fireworks cleanly.
 - **Cinematic cameras** — every scene drives its camera from Hermite keyframe tracks
   (position, target, field of view and roll) keyed to local progress, plus a slow idle
   drift and gentle pointer parallax. The camera never sits still: it orbits the heart,
@@ -110,30 +161,35 @@ single-page rewrite to `index.html`.
 - **Procedural visuals** — lilies, grass, lanterns, the moon, water, star fields and
   fireworks are generated at boot with seeded noise so the look is stable from visit to
   visit. Fireworks are rendered with additive point sprites and their own light flash.
-- **Performance** — one canvas, one animation loop and only the scenes inside the active
-  window are updated. Rendering resolution adapts automatically: if the frame rate stays
-  low the pixel ratio steps down quietly. Rendering pauses while the tab is hidden.
-- **Accessibility & fallbacks** — semantic headings and buttons, keyboard-operable rail,
-  visible focus rings, `prefers-reduced-motion` (damping and drift removed, reveals kept
-  simple), and a static letter fallback with per-chapter tinted skies if WebGL2 is not
-  available. All copy is plain DOM text, so it stays selectable and readable to screen
-  readers. Without JavaScript the intro simply stays on screen and the chapter text
-  remains in the document.
-- **Audio is opt-in** — the "Sound on" switch starts a small Web Audio score (pads,
-  plucks, chimes, firework bursts). It only starts after a click, as browsers require,
-  and can be muted at any time.
+- **Embedded lines** — the sparse lines are plain DOM text (`.ln` spans) positioned in
+  text-safe areas of each world. They are animated frame-by-frame from the film clock:
+  a smoothstep fade/slide with stagger, a gentle upward drift and a soft exit, styled
+  with tone-coloured gradient italics, deep shadows and no boxes or cards.
+- **Performance** — one canvas, one animation loop and only the worlds on screen at a
+  given film time are updated. Rendering resolution adapts automatically: if the frame
+  rate stays low the pixel ratio steps down quietly. Rendering pauses while the tab is
+  hidden.
+- **Accessibility & fallbacks** — semantic headings and buttons, an ARIA slider for the
+  progress track, keyboard control, visible focus rings and `prefers-reduced-motion`
+  handling for decorative loops. If WebGL2 is unavailable, a matching fallback clock
+  plays the same script over per-act tinted skies. Screen-reader labels describe the
+  controls and the closing card; without JavaScript a `<noscript>` notice explains that
+  the film needs it.
+- **Audio is opt-in** — the score is synthesised with Web Audio (pads, plucks, chimes,
+  firework bursts). Browsers only allow sound after a gesture, so it starts with the
+  cover click if "Sound on" is checked and can be muted at any time.
 
 ```
-index.html            static shell (canvas, wash, grain, story, intro, boot, toast)
-src/main.js           copy builders, scroll-linked DOM choreography, UI wiring
-src/content.js        every word and friend — personalise here
-src/style.css         design system, layouts, responsive and reduced-motion rules
-src/core/Stage.js     renderer, scroll smoothing, scene ranges and cross-fades, adaptive DPR
+index.html            static shell (canvas, wash, grain, lines, chrome, cover, rotate gate, end card, boot, toast)
+src/main.js           film wiring: line animation, transport, fullscreen/landscape, rotate gate, fireworks, share/replay, fallback clock
+src/content.js        the script — timing, worlds, acts, lines; personalise here
+src/style.css         design system, line positions, chrome, cover, rotate gate, end card, responsive and reduced-motion rules
+src/core/Stage.js     renderer, film clock, scene state and cross-dissolves, adaptive DPR
 src/core/utils.js     math helpers, seeded RNG, noise, Hermite camera tracks
 src/core/gfx.js       procedural textures, sky, points / glow / petal primitives
-src/core/audio.js     generative ambient score
+src/core/audio.js     generative ambient score (one chord per act)
 src/scenes/HeartScene.js       the 5,736-lily heart
-src/scenes/GardenScene.js      garden path + meadow of keepsakes
+src/scenes/GardenScene.js      garden path + meadow
 src/scenes/BlueFlowerScene.js  blue flower and its reflection
 src/scenes/LakeScene.js        lake, lanterns, constellation, fireworks and moon
 scripts/smoke.mjs     headless browser walkthrough + screenshots
@@ -141,12 +197,17 @@ render.yaml           Render static-site blueprint
 ```
 
 `flower_heart.py` is the original Python/Tkinter desktop animation that inspired this
-site. It is kept untouched for reference; the web version does not use it.
+film. It is kept untouched for reference; the web version does not use it.
 
 ## Notes
 
 - Tested in Chromium-based browsers (Edge/Chrome) on desktop and mobile viewports. The
-  scenes need WebGL2, which current Safari, Firefox, Chrome and Edge all provide.
+  scenes need WebGL2, which current Safari, Firefox, Chrome and Edge all provide; without
+  it the tinted-sky fallback plays the same film.
+- Fullscreen and orientation lock are best-effort: desktop browsers may decline the
+  orientation lock, iOS Safari does not support it, and the rotate gate covers phones
+  that remain upright. Some browsers ignore orientation lock outside installed / native
+  fullscreen — the film still plays correctly either way.
 - Share uses the native share sheet on phones/tablets and copies the link to the
   clipboard on desktop.
-- The site is designed to be read slowly; it takes roughly four minutes with sound on.
+- With sound on, the film runs for 5:00 from the first frame to the closing card.

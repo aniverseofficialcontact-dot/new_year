@@ -610,7 +610,7 @@ export class BlueFlowerScene {
     this.haloCore.position.x = fx;
     this.haloMirror.position.x = fx;
 
-    // bloom opens with scroll and breathes with the pointer
+    // bloom opens with film progress and breathes with the pointer
     const openBase = smoothstep(0.03, 0.44, su);
     const breathe = 0.025 * Math.sin(time * 0.9) + pointer.x * 0.025;
     const uOpen = clamp(openBase * 0.94 + 0.06 + breathe * openBase * 2.0, 0, 1.08);

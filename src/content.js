@@ -1,172 +1,137 @@
 // ─────────────────────────────────────────────────────────────────────────────
-//  BLOOM · personalise everything here
-//  • Add your friends' names and their own little notes in `friends`.
-//  • Sign the letter with `from` (or share a link with ?from=YourName).
-//  • Address it to someone with ?to=TheirName.
+//  BLOOM · the film's script
+//
+//  The whole film is driven from this file. Times are in seconds from the first
+//  frame; the film runs for `duration` seconds and then holds on the finale.
+//
+//  worlds — which WebGL world is on screen. Its local progress `u` (0 → 1) runs
+//           from `start` to `end` and drives the camera inside the scene, so a
+//           longer range means a slower, more unhurried camera move. `fadeIn`
+//           and `fadeOut` are the lengths of the dissolve with its neighbours.
+//  acts   — when the music changes chord, and which tint the no-WebGL fallback
+//           uses for its static sky.
+//  cues   — the sparse lines of text that drift through the film. `pos` places
+//           them in the frame, `size` sets their scale and `tone` their colour
+//           (see style.css). Inside a cue, each `.ln` is one line; a larger
+//           `--d` delays it so the lines arrive one after another.
+//
+//  The lake's own beats line up with the acts below:
+//    lake      = 170.5 → 300   (129.5 s)
+//    fireworks = su > 0.33     → 170.5 + 0.33 × 129.5 = 213.2 s
+//    finale    = su > 0.80     → 170.5 + 0.80 × 129.5 = 274.1 s
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const config = {
+export const film = {
+  title: 'Bloom',
   previousYear: 2026,
   year: 2027,
-  from: '',
-  to: '',
+  duration: 300,
 
-  friends: [
-    {
-      name: '',
-      title: 'The one who always says yes',
-      note: 'To the friend who turns a boring Tuesday into a story we will still be telling next year.',
-    },
-    {
-      name: '',
-      title: 'The one who listens',
-      note: 'To the friend who hears the things I never say out loud — and stays anyway.',
-    },
-    {
-      name: '',
-      title: 'The one who makes me laugh',
-      note: 'To the friend who can make me laugh halfway through my worst sentence.',
-    },
-    {
-      name: '',
-      title: 'The one who keeps it real',
-      note: 'To the friend who tells me the truth kindly, and never lets me shrink.',
-    },
-    {
-      name: '',
-      title: 'The one who always shows up',
-      note: 'To the friend who appeared, again and again, without ever being asked twice.',
-    },
-    {
-      name: '',
-      title: 'The one far away',
-      note: 'To the friend whose distance never once felt like distance.',
-    },
+  worlds: [
+    { name: 'heart', start: 0, end: 55, fadeIn: 0, fadeOut: 5.5 },
+    { name: 'garden', start: 50, end: 125, fadeIn: 5.5, fadeOut: 5.5 },
+    { name: 'blue', start: 120, end: 176, fadeIn: 5.5, fadeOut: 5.5 },
+    { name: 'lake', start: 170.5, end: 300, fadeIn: 5.5, fadeOut: 0 },
   ],
 
-  keepsakes: [
+  acts: [
+    { at: 0, id: 'heart', audio: 0 },
+    { at: 50, id: 'garden', audio: 1 },
+    { at: 83.5, id: 'meadow', audio: 2 },
+    { at: 120, id: 'blue', audio: 3 },
+    { at: 170.5, id: 'lake', audio: 4 },
+    { at: 213.2, id: 'midnight', audio: 5 },
+    { at: 274.1, id: 'wish', audio: 6 },
+  ],
+
+  cues: [
     {
-      icon: 'spark',
-      kicker: 'The unplanned days',
-      title: '“What are you doing later?”',
-      note: 'A random message that turned into the best day of the month. No plan. No occasion. Just us.',
+      at: 6.0,
+      until: 15.2,
+      pos: 'left',
+      size: 'xl',
+      tone: 'rose',
+      html: '<span class="ln">Some years don’t pass.</span><span class="ln" style="--d:1100ms"><em>They beat.</em></span>',
     },
     {
-      icon: 'moon',
-      kicker: 'The midnight talks',
-      title: 'When the world got quiet',
-      note: 'Somehow the conversations got honest right when the clock stopped mattering.',
+      at: 31.0,
+      until: 41.0,
+      pos: 'lowleft',
+      size: 'lg',
+      tone: 'cream',
+      html: '<span class="ln">It was never the big plans.</span><span class="ln" style="--d:1500ms"><em>It was this.</em></span>',
     },
     {
-      icon: 'laugh',
-      kicker: 'The inside jokes',
-      title: 'One look. Zero context.',
-      note: 'Absolutely no chance of breathing. Still funny. Will remain funny forever.',
+      at: 58.0,
+      until: 68.0,
+      pos: 'left',
+      size: 'lg',
+      tone: 'cream',
+      html: '<span class="ln">We didn’t know those were the good old days.</span><span class="ln" style="--d:1100ms"><em>We were too busy living them.</em></span>',
     },
     {
-      icon: 'road',
-      kicker: 'The long way home',
-      title: '“Five more minutes.”',
-      note: 'It never meant five minutes. And we always took the long way back anyway.',
+      at: 84.0,
+      until: 94.5,
+      pos: 'low',
+      size: 'md',
+      tone: 'mint',
+      html: '<span class="ln">Somewhere in between,</span><span class="ln" style="--d:800ms"><em>the year quietly bloomed.</em></span>',
+    },
+    {
+      at: 130.0,
+      until: 140.0,
+      pos: 'right',
+      size: 'xl',
+      tone: 'blue',
+      html: '<span class="ln">And quietly,</span><span class="ln" style="--d:900ms"><em>something grew.</em></span>',
+    },
+    {
+      at: 146.5,
+      until: 153.5,
+      pos: 'cap-right',
+      size: 'cap',
+      tone: 'blue',
+      html: '<span class="ln">Patience <i>·</i> gratitude <i>·</i> the courage to begin again</span>',
+    },
+    {
+      at: 181.0,
+      until: 191.0,
+      pos: 'low',
+      size: 'lg',
+      tone: 'gold',
+      html: '<span class="ln">For the ones who made it mean something.</span>',
+    },
+    {
+      at: 198.0,
+      until: 206.5,
+      pos: 'low',
+      size: 'md',
+      tone: 'cream',
+      html: '<span class="ln"><em>Consider your lantern lit.</em></span>',
+    },
+    {
+      at: 220.0,
+      until: 232.0,
+      pos: 'sky',
+      size: 'xl',
+      tone: 'amber',
+      html: '<span class="ln">So here’s to</span><span class="ln" style="--d:650ms"><em>you.</em></span>',
+    },
+    {
+      at: 242.0,
+      until: 254.0,
+      pos: 'highleft',
+      size: 'md',
+      tone: 'gold',
+      html: '<span class="ln">To the late-night laughs, the early-morning plans,</span><span class="ln" style="--d:700ms">and everyone who showed up.</span>',
+    },
+    {
+      at: 281.0,
+      until: 294.0,
+      pos: 'highleft',
+      size: 'md',
+      tone: 'gold',
+      html: '<span class="ln">May the next twelve months</span><span class="ln" style="--d:600ms">bring you slow mornings,</span><span class="ln" style="--d:1200ms">loud laughs, brave beginnings,</span><span class="ln" style="--d:1900ms"><em>and people who feel like home.</em></span>',
     },
   ],
 };
-
-// Seven chapters, four hand-built worlds. Edit the words freely.
-export const chapters = [
-  {
-    id: 'heart',
-    num: '01',
-    label: 'The Heart',
-    scene: 'heart',
-    height: 155,
-    kind: 'hero',
-    eyebrow: 'The Heart',
-    title: 'Some years don’t pass.<br><em>They beat.</em>',
-    lead: 'This one beat for every ordinary day that somehow became a memory — and every one of those days had you in it.',
-    stat: 'lilies. One heart. A whole year of us.',
-    hint: 'Scroll to wander',
-  },
-  {
-    id: 'garden',
-    num: '02',
-    label: 'The Garden',
-    scene: 'garden',
-    height: 145,
-    kind: 'garden',
-    eyebrow: 'The Garden',
-    title: 'It was never the big plans.<br>It was <em>this.</em>',
-    lead: 'A random message. A long walk. A night that refused to end. Somewhere between nothing and everything, the year quietly bloomed.',
-    tags: ['slow evenings', 'second dinners', 'inside jokes', 'the long way home'],
-    quote: 'We didn’t know those days were the good old days while we were busy living them.',
-  },
-  {
-    id: 'keepsakes',
-    num: '03',
-    label: 'The Keepsakes',
-    scene: 'garden',
-    height: 175,
-    kind: 'keepsakes',
-    eyebrow: 'The Keepsakes',
-    title: 'The year, kept in <em>small things.</em>',
-    lead: 'If I could bottle this year, these are the labels I’d write.',
-  },
-  {
-    id: 'blue',
-    num: '04',
-    label: 'The Blue Flower',
-    scene: 'blue',
-    height: 155,
-    kind: 'blue',
-    eyebrow: 'The Blue Flower',
-    title: 'And quietly,<br><em>something grew.</em>',
-    lead: 'Beneath all the noise of the year, a softer thing was taking root. Patience. Gratitude. The courage to begin again.',
-    lead2: 'I didn’t notice it at first. But every laugh, every honest conversation, every person who stayed — you watered it.',
-    pillars: [
-      ['More patient', 'with the process'],
-      ['More present', 'in the ordinary'],
-      ['More myself', 'around the right people'],
-    ],
-    quote: 'The best things rarely arrive loudly. They bloom.',
-  },
-  {
-    id: 'friends',
-    num: '05',
-    label: 'The Lanterns',
-    scene: 'lake',
-    height: 195,
-    kind: 'friends',
-    eyebrow: 'The Lanterns',
-    title: 'For the ones who <em>made it mean something.</em>',
-    lead: 'A few little lanterns for a few kinds of friends. One of these is probably you.',
-    closing: 'If you’re reading this, consider your lantern lit.',
-  },
-  {
-    id: 'fireworks',
-    num: '06',
-    label: 'Midnight',
-    scene: 'lake',
-    height: 155,
-    kind: 'fireworks',
-    eyebrow: 'Midnight',
-    title: 'So here’s to <em>you.</em>',
-    lead: 'To the late-night laughs and the early-morning plans. To the people who showed up. To everything we survived — and everything still ahead.',
-    toasts: [
-      ['To more', 'spontaneous plans'],
-      ['To friends', 'who feel like home'],
-      ['To a year', 'that treats you gently'],
-    ],
-    hint: 'Tap anywhere to set off a firework',
-  },
-  {
-    id: 'wish',
-    num: '07',
-    label: 'The Wish',
-    scene: 'lake',
-    height: 150,
-    kind: 'finale',
-    eyebrow: 'The Wish',
-    title: 'Happy New Year,<br><em>you wonderful people.</em>',
-    lead: 'May the next twelve months bring you slow mornings, loud laughs, brave beginnings, and people who feel like home.',
-  },
-];
