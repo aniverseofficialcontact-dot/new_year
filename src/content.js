@@ -16,9 +16,9 @@
 //           `--d` delays it so the lines arrive one after another.
 //
 //  The lake's own beats line up with the acts below:
-//    lake      = 126 → 300     (174 s)
-//    fireworks = su > 0.33     → 126 + 0.33 × 174 = 183.4 s
-//    finale    = su > 0.80     → 126 + 0.80 × 174 = 265.2 s
+//    lake      = 134 → 300     (166 s)
+//    fireworks = su > 0.40     → 134 + 0.40 × 166 = 200.4 s
+//    finale    = su > 0.82     → 134 + 0.82 × 166 = 270.1 s
 //
 //  Each world is a chain of camera beats keyed to its local progress `u`
 //  (see the track() tables in src/scenes/*.js):
@@ -26,9 +26,10 @@
 //                     → sweeping arc → rush into the core
 //    garden (32–90)   low glide → speed-up dash → crane up → aerial arc
 //                     → descent into the blooms → crane back out
-//    blue   (84–132)  wide over water → fast orbit → macro push → dive
-//                     → underwater pass → break the surface → wide reveal
-//    lake   (126–300) low skim among lanterns → drift & rise → crane up as
+//    blue   (84–140)  wide over water → fast orbit → macro push → dive
+//                     → long underwater pass among fish and blooming pads
+//                     → break the surface → wide reveal
+//    lake   (134–300) low skim among lanterns → drift & rise → crane up as
 //                     the first rockets climb → high fireworks arc → grand
 //                     wide hold for the wish
 // ─────────────────────────────────────────────────────────────────────────────
@@ -42,8 +43,8 @@ export const film = {
   worlds: [
     { name: 'heart', start: 0, end: 38, fadeIn: 0, fadeOut: 6 },
     { name: 'garden', start: 32, end: 90, fadeIn: 6, fadeOut: 6 },
-    { name: 'blue', start: 84, end: 132, fadeIn: 6, fadeOut: 6 },
-    { name: 'lake', start: 126, end: 300, fadeIn: 6, fadeOut: 0 },
+    { name: 'blue', start: 84, end: 140, fadeIn: 6, fadeOut: 6 },
+    { name: 'lake', start: 134, end: 300, fadeIn: 6, fadeOut: 0 },
   ],
 
   acts: [
@@ -51,9 +52,9 @@ export const film = {
     { at: 32, id: 'garden', audio: 1 },
     { at: 60, id: 'meadow', audio: 2 },
     { at: 84, id: 'blue', audio: 3 },
-    { at: 126, id: 'lake', audio: 4 },
-    { at: 183.4, id: 'midnight', audio: 5 },
-    { at: 265.2, id: 'wish', audio: 6 },
+    { at: 134, id: 'lake', audio: 4 },
+    { at: 200.4, id: 'midnight', audio: 5 },
+    { at: 270.1, id: 'wish', audio: 6 },
   ],
 
   cues: [
@@ -106,40 +107,40 @@ export const film = {
       html: '<span class="ln">Patience <i>·</i> gratitude <i>·</i> the courage to begin again</span>',
     },
     {
-      at: 135.5,
-      until: 145.5,
+      at: 141.0,
+      until: 151.0,
       pos: 'low',
       size: 'lg',
       tone: 'gold',
       html: '<span class="ln">For the ones who made it mean something.</span>',
     },
     {
-      at: 150.5,
-      until: 159.5,
+      at: 155.0,
+      until: 164.0,
       pos: 'low',
       size: 'md',
       tone: 'cream',
       html: '<span class="ln"><em>Consider your lantern lit.</em></span>',
     },
     {
-      at: 189.5,
-      until: 202.0,
+      at: 198.5,
+      until: 211.0,
       pos: 'sky',
       size: 'xl',
       tone: 'amber',
       html: '<span class="ln">So here’s to</span><span class="ln" style="--d:650ms"><em>you.</em></span>',
     },
     {
-      at: 214.0,
-      until: 227.0,
+      at: 217.0,
+      until: 230.0,
       pos: 'highleft',
       size: 'md',
       tone: 'gold',
       html: '<span class="ln">To the late-night laughs, the early-morning plans,</span><span class="ln" style="--d:700ms">and everyone who showed up.</span>',
     },
     {
-      at: 271.0,
-      until: 285.5,
+      at: 276.0,
+      until: 290.5,
       pos: 'highleft',
       size: 'md',
       tone: 'gold',

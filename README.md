@@ -6,11 +6,13 @@ through the scene — from a beating heart of spider lilies, through a moonlit g
 a single blue flower, out onto a lake of floating lanterns, midnight fireworks and a
 finale wish.
 
-Touch or click the cover and the film goes **fullscreen in landscape** and starts on its
-own: no scrolling, no clicking through chapters, no names or personal cards. Everything
-is procedural — no images, videos or model files are loaded at runtime. Three.js, the
-two variable fonts and the app are bundled by Vite into a fully static site, so it can
-be hosted anywhere (the included blueprint is for Render's free static tier).
+Touch or click the cover and the film goes **fullscreen in landscape**, counts **3 · 2 · 1**
+and starts on its own — sound on: no scrolling, no clicking through chapters, no names or
+personal cards. Everything
+is procedural — no images, videos or model files are loaded at runtime; the only media
+asset is one looping piano track for the background music. Three.js, the two variable
+fonts and the app are bundled by Vite into a fully static site, so it can be hosted
+anywhere (the included blueprint is for Render's free static tier).
 
 ## The film
 
@@ -19,15 +21,16 @@ be hosted anywhere (the included blueprint is for Render's free static tier).
 | 0:00 | The Heart | `HeartScene` | 5,736 spider lilies on a curved hill fold into a beating heart; the camera sweeps low, orbits closer, surges in on a macro push and pulls back as embers and pulse rings ripple out. |
 | 0:32 | The Garden | `GardenScene` | A low glide down a flower-lined path, a fast dash through the blossoms, then a crane up and aerial arc over the field under crossing moonbeams and wind-blown petals. |
 | 1:00 | The Meadow | `GardenScene` | The camera descends back onto the path and cranes out through the open meadow, flowers swaying on both sides. |
-| 1:24 | The Blue Flower | `BlueFlowerScene` | A single blue flower rises from still water on PBR lily pads; the camera circles it low, pushes into the petals, then dives under the surface — Snell window overhead, god rays, bubbles and drifting pads — before bursting out into a wide reveal. |
-| 2:06 | The Lanterns | `LakeScene` | A low skim across a moonlit lake past lanterns, lotus buds and lily pads, then a rise and high sweep as a heart drawn in six stars hangs in the sky. |
-| 3:03 | Midnight | `LakeScene` | The camera sways and cranes up, then pulls back wide as fireworks bloom over the lake. Tap the night sky to set off your own. |
-| 4:25 | The Wish | `LakeScene` | A wide finale hold, a full salvo and the closing wish. |
+| 1:24 | The Blue Flower | `BlueFlowerScene` | A single blue flower rises from still water on PBR lily pads; the camera circles it low, pushes into the petals as they unfurl, then dives under the surface — a long underwater pass around the mirrored bloom, Snell window overhead, god rays, bubbles and glowing fish — before bursting out into a wide reveal. |
+| 2:14 | The Lanterns | `LakeScene` | A low skim across a moonlit lake past lanterns, lotus buds and lily pads, then a rise and high sweep as a heart drawn in six stars hangs in the sky. |
+| 3:20 | Midnight | `LakeScene` | The camera sways and cranes up, then pulls back wide as fireworks bloom over the lake. Tap the night sky to set off your own. |
+| 4:30 | The Wish | `LakeScene` | A wide finale hold, a full salvo and the closing wish. |
 | 5:00 | Closing card | `LakeScene` | "Happy New Year, you wonderful people." with **Watch again** and **Share this film**. |
 
-Between the scenes the worlds lap-dissolve into each other while a generative ambient
-score (Web Audio, no audio files) changes chord with every act, and eleven sparse lines
-arrive one at a time, embedded in the landscape rather than sitting in boxes.
+Between the scenes the worlds lap-dissolve into each other while a piano cover of
+*Snowman* plays as background music — looped gaplessly from the first bar when it ends,
+with soft synthesised firework thumps on top — and eleven sparse lines arrive one at a
+time, embedded in the landscape rather than sitting in boxes.
 
 ### Before the film starts
 
@@ -36,16 +39,23 @@ press Enter / Space) and the page asks the browser for fullscreen and, where sup
 locks the screen orientation to landscape. On a phone still held upright, a quiet
 "Turn your phone sideways" gate holds the film paused until the device is rotated —
 there is a "Play in portrait anyway" escape hatch. Desktop browsers are unaffected.
-The "Sound on" switch on the cover decides whether the score starts with the film.
+A big **3 · 2 · 1** countdown (three seconds, one digit per second) holds the picture
+at 0:00 before playback rolls; it pauses while the rotate gate is open and replays
+before a rewatch. The music is **on by default** and starts as the countdown ends —
+there is no sound on/off button.
 
 ### While it plays
 
-- **Auto-hiding chrome** — brand, sound and fullscreen chips at the top, play/pause,
-  a draggable progress track and the time at the bottom. They fade away after a few
-  idle seconds and return on any pointer or key activity; the cursor hides with them.
+- **Auto-hiding chrome** — the brand at top left and a small fullscreen chip at top
+  right, play/pause, a draggable progress track and the time at the bottom. They
+  fade away after a few idle seconds and return on any mouse or key activity; the
+  cursor hides with them.
+- **Tap to toggle** — a tap or click on the picture hides the chrome when it is up
+  and brings it back when it is hidden (touch has no hover wake, so this is the
+  way to summon it on a phone).
 - **Transport** — click or drag the track to seek, the round button to pause/resume.
 - **Fireworks** — in *Midnight* and *The Wish*, tapping or clicking the night sky
-  launches an extra firework from that spot.
+  launches an extra firework from that spot (a tap also toggles the chrome).
 - **End card** — replay from 0:00 or share (native share sheet on mobile, clipboard on
   desktop, with a toast confirmation).
 
@@ -57,7 +67,7 @@ The "Sound on" switch on the cover decides whether the score starts with the fil
 | Space | Pause / resume (when the track is not focused) |
 | ← / → | Skip 5 seconds back / forward |
 | Home / End (track focused) | Jump to the start / end |
-| M | Mute / unmute |
+| M | Mute / unmute (the only sound control) |
 | F | Enter / exit fullscreen |
 | Esc (on the rotate gate) | Continue in portrait |
 
@@ -70,8 +80,8 @@ Open **`src/content.js`** — it is the single place for every word and time in 
 - **Worlds** — `film.worlds`: each world's `start`, `end` and dissolve lengths
   (`fadeIn` / `fadeOut`). Its local progress `u` (0 → 1) runs from `start` to `end`, so a
   longer range is a slower camera move.
-- **Acts** — `film.acts`: when the music changes chord (and which tint the no-WebGL
-  fallback uses). `audio` indexes the chords in `src/core/audio.js` (0–6).
+- **Acts** — `film.acts`: chapter beats used by the no-WebGL fallback (and by each
+  scene's pacing); the background music is one continuous looping track.
 - **Lines** — `film.cues`: each has `at`, `until`, `pos`, `size`, `tone` and `html`.
   Every `.ln` inside `html` is one line; a larger `--d` delay (e.g. `--d:800ms`) makes
   the lines arrive one after another. Available `pos` values: `left`, `right`, `sky`,
@@ -80,7 +90,7 @@ Open **`src/content.js`** — it is the single place for every word and time in 
 
 The lake's internal beats are tied to its local progress, so if you change `worlds`,
 update the note at the top of `src/content.js`: fireworks begin when the lake's
-`u > 0.33` and the finale salvo when `u > 0.80`.
+`u > 0.40` and the finale salvo when `u > 0.82`.
 
 Colours and typography live in the CSS custom properties at the top of `src/style.css`.
 
@@ -101,14 +111,16 @@ npm run preview    # serve the production build locally
 Microsoft Edge through `playwright-core` and checks:
 
 - boot and WebGL setup, with zero console errors;
-- the cover click starts the film, dismisses the cover and asks for fullscreen and a
-  landscape orientation lock;
-- the clock runs, auto-hiding chrome fades out and returns, pause/resume, scrubbing by
-  dragging the track, arrow/space keyboard control, sound toggle and fullscreen button;
+- the cover click asks for fullscreen and a landscape orientation lock, shows the
+  3 · 2 · 1 countdown while the clock holds at 0:00, then starts the film;
+- the clock runs, auto-hiding chrome fades out and returns, tapping the picture
+  toggles the chrome, pause/resume, scrubbing by dragging the track, arrow/space
+  keyboard control, no on-screen sound button (default-on, M mutes) and fullscreen;
 - all eleven lines at chosen film times across desktop (1440 × 900): every line is fully
   visible, inside the viewport, with no other line showing and no horizontal overflow;
 - tapping the sky sets off extra fireworks, the closing card opens at 5:00 with its
-  buttons in frame, share shows its toast and **Watch again** restarts the film;
+  buttons in frame, share shows its toast and **Watch again** counts 3 · 2 · 1 and
+  restarts the film;
 - a phone pass (390 × 844): the fullscreen/landscape request, the rotate gate pausing
   the film, "Play in portrait anyway", portrait-safe framing, then rotating to
   844 × 390 landscape for framing and the closing card;
@@ -121,7 +133,7 @@ backend), `SKIP_MOBILE=1` (skip the phone pass), `SKIP_FALLBACK=1` (skip the no-
 pass). It needs Microsoft Edge installed, or set `EDGE_PATH` to another Chromium browser.
 
 For debugging, the page exposes a small `window.__bloom` handle (`stage`, `film`,
-`seek(t)`, `state()`), which the smoke test uses to jump around the film.
+`audio`, `seek(t)`, `state()`), which the smoke test uses to jump around the film.
 
 ## Deploy on Render
 
@@ -190,9 +202,15 @@ single-page rewrite to `index.html`.
   plays the same script over per-act tinted skies. Screen-reader labels describe the
   controls and the closing card; without JavaScript a `<noscript>` notice explains that
   the film needs it.
-- **Audio is opt-in** — the score is synthesised with Web Audio (pads, plucks, chimes,
-  firework bursts). Browsers only allow sound after a gesture, so it starts with the
-  cover click if "Sound on" is checked and can be muted at any time.
+- **Audio is on by default** — the background music is a piano cover of *Snowman*
+  (`public/audio/snowman-piano.mp3`, ~6.6 MB). It is fetched and decoded while the cover
+  and the 3 · 2 · 1 countdown are on screen, then played through the Web Audio API as an
+  `AudioBufferSourceNode` with `loop = true`, so when the last note ends the track
+  restarts from the top with no gap. Gentle fade-ins keep the entrances smooth, soft
+  synthesised firework thumps are layered on top, **M** mutes/unmutes instantly, and
+  **Watch again** restarts the music from the beginning. Browsers only allow sound
+  after a gesture, so playback begins when the cover is clicked and the countdown
+  ends.
 
 ```
 index.html            static shell (canvas, wash, grain, lines, chrome, cover, rotate gate, end card, boot, toast)
@@ -204,7 +222,8 @@ src/core/postfx.js    bloom + per-world colour grading, vignette, aberration, gr
 src/core/pbr.js       procedural night environment map, PBR pad / bud textures and meshes
 src/core/utils.js     math helpers, seeded RNG, noise, Hermite camera tracks
 src/core/gfx.js       procedural textures, sky, points / glow / petal primitives
-src/core/audio.js     generative ambient score (one chord per act)
+src/core/audio.js     looping piano soundtrack (gapless AudioBuffer loop) + firework bursts
+public/audio/         snowman-piano.mp3 — the background music track
 src/scenes/HeartScene.js       the 5,736-lily heart
 src/scenes/GardenScene.js      garden path + meadow
 src/scenes/BlueFlowerScene.js  blue flower and its reflection

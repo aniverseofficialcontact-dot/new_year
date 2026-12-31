@@ -1452,10 +1452,10 @@ export class LakeScene {
     }
 
     // ── fireworks scheduling ──
-    // The lake timeline: friends 0–0.24, hand-over 0.24–0.49, fireworks
-    // 0.49–0.63, hand-over 0.63–0.88, wish 0.88–1. Fireworks light up as the
-    // camera starts craning up, so the sky is already alive when chapter 06 lands.
-    const fwOn = su > 0.33;
+    // The lake timeline (134 → 300 s, 166 s): skim 0–0.40, fireworks 0.40–0.82,
+    // wish finale 0.82–1. Fireworks light up as the camera finishes craning up,
+    // so the sky is already alive when the Midnight act lands at su 0.40.
+    const fwOn = su > 0.4;
     if (fwOn && !this.fwActive) {
       this.fwActive = true;
       this.fwClock = 0;
@@ -1466,8 +1466,8 @@ export class LakeScene {
     if (this.fwActive) {
       this.fwClock += dt;
       this.nextLaunch -= dt;
-      const finale = su > 0.8;
-      this.fireworks.intensity = weight * lerp(1.0, 0.86, smoothstep(0.8, 0.95, su));
+      const finale = su > 0.82;
+      this.fireworks.intensity = weight * lerp(1.0, 0.86, smoothstep(0.82, 0.95, su));
       if (this.nextLaunch <= 0) {
         const style = FW_STYLES[this.launchIndex % FW_STYLES.length];
         const palette =
@@ -1638,7 +1638,7 @@ export class LakeScene {
     this.camera.rotateZ(
       Math.sin(time * 0.15 + 0.4) * 0.009 -
         pointer.x * 0.007 +
-        (su > 0.38 && su < 0.66 ? Math.sin(time * 0.3) * 0.004 : 0) +
+        (su > 0.4 && su < 0.68 ? Math.sin(time * 0.3) * 0.004 : 0) +
         rollK,
     );
     const fov = fovK + lerp(8, 0, wide);

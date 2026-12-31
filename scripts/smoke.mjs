@@ -147,12 +147,12 @@ const SHOTS = [
   { tag: 'garden', t: 44, act: 'garden', cue: 2, settle: 2500 },
   { tag: 'meadow', t: 66, act: 'meadow', cue: 3, settle: 2500 },
   { tag: 'blue', t: 97, act: 'blue', cue: 4, settle: 2500 },
-  { tag: 'blue-cap', t: 108, act: 'blue', cue: 5, settle: 1900 },
-  { tag: 'lake', t: 140, act: 'lake', cue: 6, settle: 2500 },
-  { tag: 'lantern', t: 154, act: 'lake', cue: 7, settle: 1900 },
-  { tag: 'fireworks', t: 195, act: 'midnight', cue: 8, settle: 4300 },
-  { tag: 'toast', t: 220, act: 'midnight', cue: 9, settle: 2700 },
-  { tag: 'wish', t: 277, act: 'wish', cue: 10, settle: 2700 },
+  { tag: 'blue-cap', t: 106, act: 'blue', cue: 5, settle: 1900 },
+  { tag: 'lake', t: 143, act: 'lake', cue: 6, settle: 2500 },
+  { tag: 'lantern', t: 158, act: 'lake', cue: 7, settle: 1900 },
+  { tag: 'fireworks', t: 202, act: 'midnight', cue: 8, settle: 4300 },
+  { tag: 'toast', t: 222, act: 'midnight', cue: 9, settle: 2700 },
+  { tag: 'wish', t: 281, act: 'wish', cue: 10, settle: 2700 },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -300,9 +300,34 @@ async function runDesktop(browser, { baseUrl }) {
   if (info.duration !== 300) errors.push(`[${tag}] expected a 300 s film, got ${info.duration}`);
   if (info.phase !== 'intro') errors.push(`[${tag}] phase before the cover click was ${info.phase}`);
 
-  // click the cover (away from the button/label) → fullscreen + landscape lock + film starts
+  // click the cover → fullscreen + landscape lock + a 3 · 2 · 1 countdown, then the film rolls
   await page.mouse.click(viewport.width * 0.72, viewport.height * 0.36);
-  await page.waitForTimeout(1550);
+  await page.waitForTimeout(320);
+  const cdStart = await page.evaluate(() => ({
+    counting: document.body.classList.contains('is-counting'),
+    num: document.getElementById('countdown-num').textContent,
+    phase: window.__bloom.state().phase,
+    t: window.__bloom.state().t,
+  }));
+  console.log(`[${tag}] countdown → counting=${cdStart.counting} num=${cdStart.num} phase=${cdStart.phase} t=${cdStart.t.toFixed(2)}`);
+  if (!cdStart.counting || cdStart.num !== '3') errors.push(`[${tag}] 3·2·1 countdown did not start (counting=${cdStart.counting}, num=${cdStart.num})`);
+  if (cdStart.phase !== 'film') errors.push(`[${tag}] cover click did not enter the film`);
+  await page.waitForFunction(
+    () => {
+      const n = document.getElementById('countdown-num').textContent;
+      return n === '2' || n === '1';
+    },
+    null,
+    { timeout: 2600 },
+  );
+  const cdMid = await page.evaluate(() => ({
+    num: document.getElementById('countdown-num').textContent,
+    t: window.__bloom.state().t,
+  }));
+  console.log(`[${tag}] countdown ticked → ${cdMid.num} (film clock still at ${cdMid.t.toFixed(2)}s)`);
+  if (cdMid.t > 0.35) errors.push(`[${tag}] film clock moved during the countdown (t=${cdMid.t.toFixed(2)})`);
+  await page.waitForFunction(() => !document.body.classList.contains('is-counting'), null, { timeout: 5000 });
+  await page.waitForTimeout(350);
   const afterEnter = await page.evaluate(() => {
     const i = document.getElementById('intro');
     return {
@@ -366,6 +391,25 @@ async function runDesktop(browser, { baseUrl }) {
   }));
   if (woke.idle || woke.top < 0.9) errors.push(`[${tag}] chrome did not come back on pointer movement`);
 
+  // tapping the picture hides the chrome when it is up, and brings it back when it is hidden
+  await page.mouse.click(viewport.width * 0.5, viewport.height * 0.45);
+  await page.waitForTimeout(750);
+  const tapHide = await page.evaluate(() => ({
+    idle: document.body.classList.contains('is-idle'),
+    top: +getComputedStyle(document.getElementById('chrome-top')).opacity,
+    bottom: +getComputedStyle(document.getElementById('chrome-bottom')).opacity,
+  }));
+  if (!tapHide.idle || tapHide.top > 0.15 || tapHide.bottom > 0.15)
+    errors.push(`[${tag}] tapping the picture did not hide the chrome (idle=${tapHide.idle}, top=${tapHide.top})`);
+  await page.mouse.click(viewport.width * 0.5, viewport.height * 0.45);
+  await page.waitForTimeout(750);
+  const tapShow = await page.evaluate(() => ({
+    idle: document.body.classList.contains('is-idle'),
+    top: +getComputedStyle(document.getElementById('chrome-top')).opacity,
+  }));
+  if (tapShow.idle || tapShow.top < 0.9) errors.push(`[${tag}] tapping again did not bring the chrome back`);
+  console.log(`[${tag}] tap toggles chrome ok`);
+
   // play / pause
   await page.click('#btn-play');
   await page.waitForTimeout(250);
@@ -422,20 +466,16 @@ async function runDesktop(browser, { baseUrl }) {
   console.log(`[${tag}] keyboard ok (→ ${ (k1 - k0).toFixed(2) }s, space toggles pause)`);
   await page.evaluate(() => document.activeElement && document.activeElement.blur());
 
-  // sound toggle
-  const s0 = await page.getAttribute('#btn-sound', 'aria-pressed');
-  const sl0 = await page.textContent('#sound-label');
-  await page.click('#btn-sound');
-  await page.waitForTimeout(150);
-  const s1 = await page.getAttribute('#btn-sound', 'aria-pressed');
-  const sl1 = await page.textContent('#sound-label');
-  await page.click('#btn-sound');
-  await page.waitForTimeout(150);
-  const s2 = await page.getAttribute('#btn-sound', 'aria-pressed');
-  const sl2 = await page.textContent('#sound-label');
-  if (s0 !== 'true' || s1 !== 'false' || s2 !== 'true') errors.push(`[${tag}] sound toggle aria-pressed broke (${s0}/${s1}/${s2})`);
-  if (sl1 !== 'Sound off' || sl2 !== 'Sound on') errors.push(`[${tag}] sound label broke ("${sl0}"/"${sl1}"/"${sl2}")`);
-  console.log(`[${tag}] sound toggle ok (${sl0} → ${sl1} → ${sl2})`);
+  // sound: no on-screen toggle any more (on by default); M still mutes / unmutes quietly
+  if (await page.$('#btn-sound')) errors.push(`[${tag}] the sound button should have been removed`);
+  await page.keyboard.press('m');
+  await page.waitForTimeout(180);
+  const muteToast = await page.evaluate(() => (document.getElementById('toast').classList.contains('is-show') ? document.getElementById('toast').textContent : ''));
+  await page.keyboard.press('m');
+  await page.waitForTimeout(180);
+  const unmuteToast = await page.evaluate(() => (document.getElementById('toast').classList.contains('is-show') ? document.getElementById('toast').textContent : ''));
+  if (muteToast !== 'Sound off' || unmuteToast !== 'Sound on') errors.push(`[${tag}] M mute toggle broke ("${muteToast}"/"${unmuteToast}")`);
+  console.log(`[${tag}] sound default-on ok (no button, M: "${muteToast}" → "${unmuteToast}")`);
 
   // fullscreen button: toggles out of (or into) fullscreen and keeps aria in sync
   const fsSnap = () =>
@@ -491,7 +531,7 @@ async function runDesktop(browser, { baseUrl }) {
   await page.evaluate(() => window.__bloom.seek(66));
   await page.waitForTimeout(2200);
   const fpsMeadow = await measureFps(page);
-  await page.evaluate(() => window.__bloom.seek(195));
+  await page.evaluate(() => window.__bloom.seek(205));
   await page.waitForTimeout(3000);
   const fpsFw = await measureFps(page);
   console.log(
@@ -547,7 +587,21 @@ async function runDesktop(browser, { baseUrl }) {
   await page.screenshot({ path: path.join(outDir, `${tag}-17-end-share.png`) });
 
   await page.click('#btn-replay');
-  await page.waitForTimeout(1600);
+  await page.waitForTimeout(350);
+  const replayCd = await page.evaluate(() => ({
+    counting: document.body.classList.contains('is-counting'),
+    num: document.getElementById('countdown-num').textContent,
+    open: document.getElementById('end').classList.contains('is-open'),
+    ended: document.body.classList.contains('is-ended'),
+  }));
+  if (!replayCd.counting || replayCd.num !== '3') errors.push(`[${tag}] replay did not show the 3·2·1 countdown`);
+  if (replayCd.open || replayCd.ended) errors.push(`[${tag}] end card did not close when replaying`);
+  await page.waitForFunction(
+    () => !document.body.classList.contains('is-counting') && window.__bloom.state().phase === 'film',
+    null,
+    { timeout: 6000 },
+  );
+  await page.waitForTimeout(900);
   const replayState = await page.evaluate(() => ({
     ended: document.body.classList.contains('is-ended'),
     open: document.getElementById('end').classList.contains('is-open'),
@@ -593,7 +647,7 @@ async function runMobile(browser, { baseUrl }) {
   await page.screenshot({ path: path.join(outDir, `${tag}-00-cover.png`) });
 
   const cover = await page.evaluate(() => {
-    const items = ['.intro__kicker', '.intro__title', '.intro__sub', '.enter', '.sound-choice', '.intro__foot'].map((sel) => {
+    const items = ['.intro__kicker', '.intro__title', '.intro__sub', '.enter', '.intro__foot'].map((sel) => {
       const el = document.querySelector(sel);
       const r = el.getBoundingClientRect();
       const cs = getComputedStyle(el);
@@ -641,27 +695,29 @@ async function runMobile(browser, { baseUrl }) {
     errors.push(`[${tag}] portrait button clipped ${JSON.stringify(gated.btn)}`);
   await page.screenshot({ path: path.join(outDir, `${tag}-01-rotate.png`) });
 
-  // choose portrait anyway → film resumes
+  // choose portrait anyway → the 3·2·1 countdown runs, then the film resumes
   await page.tap('#btn-portrait');
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(600);
   const ungated = await page.evaluate(() => ({
     rotating: document.body.classList.contains('is-rotating'),
     gateOpen: document.getElementById('rotate').classList.contains('is-open'),
-    paused: window.__bloom.state().paused,
-    t: window.__bloom.state().t,
+    counting: document.body.classList.contains('is-counting'),
+    num: document.getElementById('countdown-num').textContent,
   }));
-  if (ungated.rotating || ungated.gateOpen || ungated.paused) errors.push(`[${tag}] rotate gate did not release the film`);
-  await page.waitForTimeout(600);
-  const moving = await page.evaluate(() => window.__bloom.state().t);
-  if (moving <= ungated.t + 0.2) errors.push(`[${tag}] film did not resume after the rotate gate`);
-  console.log(`[${tag}] portrait mode allowed → playing (t=${moving.toFixed(2)}s)`);
+  if (ungated.rotating || ungated.gateOpen) errors.push(`[${tag}] rotate gate did not release the film`);
+  await page.waitForFunction(() => !document.body.classList.contains('is-counting'), null, { timeout: 6500 });
+  await page.waitForTimeout(700);
+  const moving = await page.evaluate(() => ({ t: window.__bloom.state().t, paused: window.__bloom.state().paused }));
+  if (moving.paused) errors.push(`[${tag}] film stayed paused after the rotate gate and countdown`);
+  if (moving.t <= 0.2) errors.push(`[${tag}] film did not resume after the rotate gate (t=${moving.t.toFixed(2)})`);
+  console.log(`[${tag}] portrait mode allowed → countdown ${ungated.num} → playing (t=${moving.t.toFixed(2)}s)`);
 
   // portrait shots (everything must stay in a 390 px frame)
   const portraitShots = [
     { tag: 'heart', t: 9, act: 'heart', cue: 0, settle: 2200 },
-    { tag: 'blue-cap', t: 108, act: 'blue', cue: 5, settle: 1900 },
-    { tag: 'fireworks', t: 195, act: 'midnight', cue: 8, settle: 4300 },
-    { tag: 'wish', t: 277, act: 'wish', cue: 10, settle: 2700 },
+    { tag: 'blue-cap', t: 106, act: 'blue', cue: 5, settle: 1900 },
+    { tag: 'fireworks', t: 202, act: 'midnight', cue: 8, settle: 4300 },
+    { tag: 'wish', t: 281, act: 'wish', cue: 10, settle: 2700 },
   ];
   for (let i = 0; i < portraitShots.length; i++) {
     const shot = portraitShots[i];
@@ -689,7 +745,7 @@ async function runMobile(browser, { baseUrl }) {
 
   const landShots = [
     { tag: 'garden', t: 44, act: 'garden', cue: 2, settle: 2500 },
-    { tag: 'fireworks', t: 195, act: 'midnight', cue: 8, settle: 4300 },
+    { tag: 'fireworks', t: 202, act: 'midnight', cue: 8, settle: 4300 },
   ];
   // keep the chrome visible for one landscape frame, then let it hide
   await page.evaluate(() => window.dispatchEvent(new Event('resize')));
@@ -765,10 +821,10 @@ async function runFallback({ baseUrl }) {
     checkCue(tag, { tag: 'heart', t: 9, act: 'heart', cue: 0 }, st);
     await page.screenshot({ path: path.join(outDir, `${tag}-01-heart.png`) });
 
-    await page.evaluate(() => window.__bloom.seek(195));
+    await page.evaluate(() => window.__bloom.seek(205));
     await page.waitForTimeout(1700);
     const st2 = await cueState(page, 8);
-    checkCue(tag, { tag: 'midnight', t: 195, act: 'midnight', cue: 8 }, st2);
+    checkCue(tag, { tag: 'midnight', t: 205, act: 'midnight', cue: 8 }, st2);
     await page.screenshot({ path: path.join(outDir, `${tag}-02-midnight.png`) });
 
     const tBefore = await page.evaluate(() => window.__bloom.state().t);

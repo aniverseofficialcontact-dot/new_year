@@ -73,51 +73,21 @@ track.setAttribute('aria-valuemax', String(Math.round(DURATION)));
 track.setAttribute('aria-valuenow', '0');
 track.setAttribute('aria-valuetext', `0:00 of ${totalLabel}`);
 
-// ── sound ────────────────────────────────────────────────────────────────────
+// ── sound (always on by default; M still mutes/unmutes quietly) ──────────────
 const audio = new AmbientAudio();
-const soundBtn = $('#btn-sound');
-const soundLabel = $('#sound-label');
-const soundChoice = $('#sound-choice');
 let soundOn = true;
-let activeAudioIdx = 0;
 let entered = false;
-
-function syncSoundUI() {
-  soundBtn.setAttribute('aria-pressed', String(soundOn));
-  soundBtn.classList.toggle('is-off', !soundOn);
-  soundBtn.setAttribute('aria-label', soundOn ? 'Mute sound' : 'Unmute sound');
-  soundLabel.textContent = soundOn ? 'Sound on' : 'Sound off';
-  if (soundChoice.checked !== soundOn) soundChoice.checked = soundOn;
-}
 
 function setSound(on) {
   const next = !!on;
-  const changed = next !== soundOn;
+  if (next === soundOn) return;
   soundOn = next;
-  syncSoundUI();
-  if (!changed && entered) return;
   if (entered) {
     audio.setEnabled(soundOn);
-    if (soundOn) {
-      audio.start();
-      // make sure the chord matches the act we are actually in
-      if (activeAudioIdx >= 0) {
-        audio.chapter = -1;
-        audio.setChapter(activeAudioIdx);
-      }
-    }
+    if (soundOn) audio.start();
   }
+  toast(soundOn ? 'Sound on' : 'Sound off');
 }
-
-soundChoice.addEventListener('change', () => {
-  soundOn = soundChoice.checked;
-  syncSoundUI();
-  if (entered) setSound(soundOn);
-});
-soundBtn.addEventListener('click', () => {
-  setSound(!soundOn);
-  wake();
-});
 
 // ── stage (or a light fallback when WebGL can't run) ─────────────────────────
 function hasWebGL() {
@@ -226,14 +196,6 @@ try {
   stage = new FallbackStage(DURATION, { onFrame });
 }
 
-// small debug / test handle (used by scripts/smoke.mjs)
-window.__bloom = {
-  stage,
-  film,
-  seek: (t) => stage.seek(t),
-  state: () => ({ t: stage.filmTime, phase: stage.phase, paused: stage.paused }),
-};
-
 // ── playback UI state ────────────────────────────────────────────────────────
 let wantPaused = false;
 let scrubbing = false;
@@ -242,6 +204,75 @@ let allowPortrait = false;
 let lastPhase = null;
 let endShown = false;
 
+// ── 3 · 2 · 1 countdown before the film (or a replay) starts ─────────────────
+const cdEl = $('#countdown');
+const cdNum = $('#countdown-num');
+let counting = false;
+let countdownDone = null;
+let cdElapsed = 0;
+let cdLast = 0;
+let cdShown = 0;
+
+function setCountdownNum(n) {
+  cdShown = n;
+  cdNum.textContent = String(n);
+  // restart the pop animation on every digit
+  cdNum.style.animation = 'none';
+  void cdNum.offsetWidth;
+  cdNum.style.animation = '';
+}
+
+function startCountdown(done) {
+  counting = true;
+  countdownDone = done;
+  cdElapsed = 0;
+  cdLast = performance.now();
+  cdEl.setAttribute('aria-hidden', 'false');
+  body.classList.add('is-counting');
+  body.classList.add('is-idle');
+  lastActivity = performance.now();
+  setCountdownNum(3);
+}
+
+function stopCountdown() {
+  if (!counting) return;
+  counting = false;
+  countdownDone = null;
+  cdEl.setAttribute('aria-hidden', 'true');
+  body.classList.remove('is-counting');
+}
+
+function tickCountdown(now) {
+  if (!counting) return;
+  const dt = clamp((now - cdLast) / 1000, 0, 0.12);
+  cdLast = now;
+  if (rotateOpen || document.hidden) return;
+  cdElapsed += dt;
+  if (cdElapsed >= 3) {
+    const done = countdownDone;
+    stopCountdown();
+    if (done) done();
+    return;
+  }
+  const num = Math.max(1, 3 - Math.floor(cdElapsed));
+  if (num !== cdShown) setCountdownNum(num);
+}
+
+// small debug / test handle (used by scripts/smoke.mjs)
+window.__bloom = {
+  stage,
+  film,
+  audio,
+  seek: (t) => {
+    if (counting) {
+      stopCountdown();
+      if (stage) stage.setPaused(false);
+    }
+    stage.seek(t);
+  },
+  state: () => ({ t: stage.filmTime, phase: stage.phase, paused: stage.paused, counting }),
+};
+
 function syncPauseUI() {
   const showPaused = !!(stage && stage.phase === 'film' && stage.paused);
   body.classList.toggle('is-paused', showPaused);
@@ -249,7 +280,7 @@ function syncPauseUI() {
 }
 
 function applyPaused() {
-  const p = wantPaused || scrubbing || rotateOpen;
+  const p = wantPaused || scrubbing || rotateOpen || counting;
   if (stage) stage.setPaused(p);
   syncPauseUI();
   wake();
@@ -275,10 +306,13 @@ function replay() {
   endEl.classList.remove('is-open');
   endEl.setAttribute('aria-hidden', 'true');
   body.classList.remove('is-ended');
-  stage.restart();
-  applyPaused();
-  if (soundOn) audio.start();
-  wake();
+  startCountdown(() => {
+    stage.restart();
+    applyPaused();
+    if (soundOn) audio.restart();
+    body.classList.add('is-idle');
+    lastActivity = performance.now();
+  });
 }
 
 function showEnd() {
@@ -308,6 +342,8 @@ let lastKnob = -1;
 let lastTimeText = '';
 
 function onFrame(t, phase) {
+  tickCountdown(performance.now());
+
   // phase changes: intro → film → ended
   if (phase !== lastPhase) {
     lastPhase = phase;
@@ -329,9 +365,7 @@ function onFrame(t, phase) {
   if (act.id !== lastActId) {
     lastActId = act.id;
     body.dataset.act = act.id;
-    audio.setChapter(act.audio);
   }
-  activeAudioIdx = act.audio;
 
   // the sparse lines
   for (let i = 0; i < cueEls.length; i++) {
@@ -572,7 +606,6 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', () =
 function enter() {
   if (entered) return;
   entered = true;
-  wake();
   requestFullscreenLandscape();
   body.classList.remove('is-intro');
   body.classList.add('is-film');
@@ -580,24 +613,25 @@ function enter() {
   intro.setAttribute('aria-hidden', 'true');
   window.setTimeout(() => {
     intro.hidden = true;
-  }, 1200);
-  const startWithSound = soundChoice.checked;
-  soundOn = startWithSound;
-  syncSoundUI();
-  if (startWithSound) {
-    audio.setEnabled(true);
-    audio.start();
-  } else {
-    audio.setEnabled(false);
-  }
+  }, 1000);
+  soundOn = true;
+  // prepare the audio context + preload the piano track while the 3 · 2 · 1
+  // countdown runs; the music starts with the film on the callback below
+  audio.setEnabled(true);
+  // the clock starts at 0:00 but holds on a 3 · 2 · 1 countdown before rolling
   stage.startFilm();
+  stage.setPaused(true);
+  startCountdown(() => {
+    applyPaused();
+    if (soundOn) audio.start();
+    body.classList.add('is-idle');
+    lastActivity = performance.now();
+  });
   syncRotate();
-  wake();
 }
 
-intro.addEventListener('click', (e) => {
+intro.addEventListener('click', () => {
   if (entered) return;
-  if (e.target && e.target.closest && e.target.closest('.sound-choice')) return;
   enter();
 });
 
@@ -610,7 +644,6 @@ function onKey(e) {
   if (isTyping(e.target)) return;
   if (!entered) {
     if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
-      if (e.target && e.target.closest && e.target.closest('.sound-choice')) return;
       e.preventDefault();
       enter();
     }
@@ -679,7 +712,8 @@ shareBtn.addEventListener('click', () => {
   shareFilm();
 });
 
-// ── tap the night sky to set off a firework ──────────────────────────────────
+// ── tap / click on the picture: toggles the chrome, and sets off a firework
+//    in Midnight / The Wish ────────────────────────────────────────────────────
 window.addEventListener('pointerdown', (e) => {
   if (!entered || !stage) return;
   if (e.button != null && e.button !== 0) return;
@@ -689,24 +723,43 @@ window.addEventListener('pointerdown', (e) => {
   if (lastActId === 'midnight' || lastActId === 'wish') {
     stage.launchFireworkAt(e.clientX, e.clientY);
   }
+  lastActivity = performance.now();
+  // a pointer that just moved over a hidden chrome already revealed it on the
+  // way in; that move belongs to the same click, so treat it as "show"
+  // instead of immediately hiding again
+  const justRevealed = performance.now() - moveWakeAt < 180;
+  if (body.classList.contains('is-idle') || justRevealed) {
+    moveWakeAt = -1e9;
+    wake();
+  } else {
+    body.classList.add('is-idle');
+  }
 });
 
 // ── idle chrome ──────────────────────────────────────────────────────────────
 let lastActivity = performance.now();
+let moveWakeAt = -1e9;
 function wake() {
   lastActivity = performance.now();
   if (body.classList.contains('is-idle')) body.classList.remove('is-idle');
 }
-window.addEventListener('pointermove', wake, { passive: true });
-window.addEventListener('pointerdown', wake, { passive: true });
-window.addEventListener('touchstart', wake, { passive: true });
+window.addEventListener(
+  'pointermove',
+  (e) => {
+    if (e.pointerType === 'touch') return;
+    const wasIdle = body.classList.contains('is-idle');
+    wake();
+    if (wasIdle) moveWakeAt = performance.now();
+  },
+  { passive: true },
+);
 window.addEventListener('keydown', wake);
 window.setInterval(() => {
   if (!entered || !stage) return;
-  const active = stage.phase === 'film' && !wantPaused && !scrubbing && !rotateOpen;
+  if (body.classList.contains('is-idle')) return;
+  const active = stage.phase === 'film' && !wantPaused && !scrubbing && !rotateOpen && !counting;
   const hover = !!document.querySelector('.chrome:hover, .chrome:focus-within');
-  const idle = active && !hover && performance.now() - lastActivity > 3200;
-  if (body.classList.contains('is-idle') !== idle) body.classList.toggle('is-idle', idle);
+  if (active && !hover && performance.now() - lastActivity > 3200) body.classList.add('is-idle');
 }, 350);
 
 // ── boot: reveal the cover as soon as a few frames are on screen ─────────────

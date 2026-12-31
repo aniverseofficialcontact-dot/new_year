@@ -1016,6 +1016,77 @@ export class BlueFlowerScene {
     this.bubbles.renderOrder = 14;
     this.three.add(this.bubbles);
 
+    // small luminous fish gliding through the underwater pass
+    this.fishMat = new THREE.MeshStandardMaterial({
+      color: 0xbdeeff,
+      emissive: 0x2f8fe6,
+      emissiveIntensity: 1.25,
+      roughness: 0.25,
+      metalness: 0.25,
+      envMap,
+      envMapIntensity: 1.3,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+    });
+    const fishBody = new THREE.SphereGeometry(1, 10, 7);
+    fishBody.scale(0.4, 0.21, 0.12);
+    const fishTail = new THREE.BufferGeometry();
+    fishTail.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [0, 0, 0, -0.36, 0.26, 0, -0.2, 0, 0, 0, 0, 0, -0.2, 0, 0, -0.36, -0.26, 0],
+        3,
+      ),
+    );
+    fishTail.computeVertexNormals();
+    const fishFin = new THREE.BufferGeometry();
+    fishFin.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([-0.08, 0.17, 0, 0.14, 0.17, 0, -0.04, 0.38, 0], 3),
+    );
+    fishFin.computeVertexNormals();
+    this.fish = [];
+    const fr = makeRng(1291);
+    // world-space heights (WATER_Y is -2.6; the mirrored bloom hangs around -5.1)
+    // three rings circling the submerged bloom (camera orbits at radius 4.2–5.2,
+    // so the rings at 2.3–3.3 sweep fish through the foreground and around the petals)
+    const schools = [
+      { cx: 0.2, cz: 0.4, cy: -3.65, rx: 3.0, rz: 2.2, dir: 1, speed: 0.34 },
+      { cx: -0.3, cz: -0.2, cy: -4.55, rx: 3.3, rz: 2.5, dir: -1, speed: 0.27 },
+      { cx: 0.1, cz: 0.6, cy: -4.05, rx: 2.3, rz: 1.7, dir: 1, speed: 0.42 },
+    ];
+    const fishCount = lowPower ? 8 : 16;
+    const per = Math.floor(fishCount / schools.length);
+    const counts = schools.map((_, s) => per + (s < fishCount % schools.length ? 1 : 0));
+    const seen = [0, 0, 0];
+    for (let i = 0; i < fishCount; i++) {
+      const sid = i % schools.length;
+      const school = schools[sid];
+      const idx = seen[sid]++;
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(fishBody, this.fishMat);
+      const tail = new THREE.Mesh(fishTail, this.fishMat);
+      tail.position.x = -0.34;
+      const fin = new THREE.Mesh(fishFin, this.fishMat);
+      g.add(body, tail, fin);
+      g.visible = false;
+      g.frustumCulled = false;
+      this.fxGroup.add(g);
+      this.fish.push({
+        g,
+        tail,
+        school,
+        // evenly spaced around each ring so a few are always in frame
+        phase: (idx / counts[sid]) * TWO_PI + sid * 1.7 + fr.range(-0.18, 0.18),
+        radK: 0.88 + fr.next() * 0.22,
+        yOff: fr.range(-0.35, 0.35),
+        size: 0.36 + fr.next() * 0.22,
+        wig: 7.0 + fr.next() * 4.5,
+        wigPh: fr.next() * TWO_PI,
+      });
+    }
+
     this.under = 0;
     this.smoothU = 0;
     this.fx = 0;
@@ -1039,7 +1110,8 @@ export class BlueFlowerScene {
 
     // flower slides from centre (mobile) to the left third (desktop)
     const wideTarget = -2.05 * wide;
-    if (active) this.fxSmooth = damp(this.fxSmooth, wideTarget, 2.6, dt);
+    // paused / single-frame updates (seek, scrub) snap instead of stalling
+    if (active) this.fxSmooth = dt > 0 ? damp(this.fxSmooth, wideTarget, 2.6, dt) : wideTarget;
     const fx = wide < 0.4 ? this.fxSmooth : active ? this.fxSmooth : wideTarget;
     this.fx = fx;
     this.root.position.x = fx;
@@ -1055,82 +1127,95 @@ export class BlueFlowerScene {
     this.moonLight.target.updateMatrixWorld();
 
     // ── camera choreography (spherical around the flower; h = 0 is the water line)
-    //    wide over the water → fast orbit → macro push → dive → underwater pass
-    //    around the stem & heart pod → break the surface → wide reveal ──
+    //    wide over the water → fast orbit → macro push as it blooms → dive →
+    //    long underwater pass around the stem, reflection and fish → break the
+    //    surface → wide reveal ──
     const az = track(su, [
       [0.0, -0.85],
-      [0.14, -0.95],
-      [0.34, 0.55],
-      [0.50, 1.35],
-      [0.57, 1.9],
-      [0.68, 2.9],
-      [0.80, 3.9],
-      [0.87, 3.1],
+      [0.12, -0.95],
+      [0.28, 0.55],
+      [0.42, 1.35],
+      [0.50, 1.9],
+      [0.58, 2.5],
+      [0.66, 3.2],
+      [0.74, 3.9],
+      [0.82, 4.5],
+      [0.88, 4.9],
+      [0.92, 4.4],
       [1.0, 3.5],
     ]);
     const rad = track(su, [
       [0.0, 16.5],
-      [0.14, 15.2],
-      [0.34, 9.2],
-      [0.50, 5.6],
-      [0.57, 4.6],
-      [0.68, 5.4],
-      [0.80, 5.2],
-      [0.87, 9.8],
+      [0.12, 15.2],
+      [0.28, 9.2],
+      [0.42, 5.6],
+      [0.50, 4.4],
+      [0.58, 5.2],
+      [0.66, 4.3],
+      [0.74, 5.0],
+      [0.82, 4.2],
+      [0.86, 4.5],
+      [0.92, 9.8],
       [1.0, 14.5],
     ]);
     const h = track(su, [
       [0.0, 1.8],
-      [0.14, 1.5],
-      [0.34, 4.4],
-      [0.50, 2.7],
-      [0.57, -0.35],
-      [0.64, -2.9],
-      [0.72, -2.2],
-      [0.80, -0.4],
-      [0.87, 4.2],
+      [0.12, 1.5],
+      [0.28, 4.4],
+      [0.42, 2.7],
+      [0.50, -0.4],
+      [0.57, -1.05],
+      [0.64, -1.55],
+      [0.72, -1.05],
+      [0.79, -1.65],
+      [0.86, -0.55],
+      [0.92, 4.2],
       [1.0, 5.4],
     ]);
     const ty = track(su, [
       [0.0, 0.4],
-      [0.14, 0.45],
-      [0.34, 0.55],
-      [0.50, 0.5],
-      [0.57, -0.8],
-      [0.68, -1.1],
-      [0.80, -0.4],
-      [0.87, 0.5],
+      [0.12, 0.45],
+      [0.28, 0.55],
+      [0.42, 0.5],
+      [0.50, -1.3],
+      [0.58, -2.3],
+      [0.67, -2.05],
+      [0.75, -2.45],
+      [0.83, -2.1],
+      [0.88, -1.2],
+      [0.93, 0.5],
       [1.0, 0.55],
     ]);
     const fovK = track(su, [
       [0.0, 42],
-      [0.14, 40],
-      [0.34, 33],
-      [0.50, 28],
-      [0.57, 44],
-      [0.68, 40],
-      [0.80, 46],
-      [0.87, 54],
+      [0.12, 40],
+      [0.28, 33],
+      [0.42, 28],
+      [0.50, 46],
+      [0.58, 44],
+      [0.66, 40],
+      [0.74, 45],
+      [0.82, 42],
+      [0.86, 46],
+      [0.92, 54],
       [1.0, 40],
     ]);
     const rollK = track(su, [
       [0.0, 0.0],
-      [0.34, -0.05],
-      [0.50, 0.04],
-      [0.57, 0.0],
-      [0.68, 0.06],
-      [0.80, -0.05],
-      [0.87, 0.07],
+      [0.28, -0.05],
+      [0.42, 0.04],
+      [0.50, 0.0],
+      [0.58, 0.06],
+      [0.66, -0.05],
+      [0.74, 0.05],
+      [0.82, -0.04],
+      [0.86, 0.02],
+      [0.92, 0.07],
       [1.0, 0.0],
     ]);
-    const shiftK = track(su, [
-      [0.0, 1.0],
-      [0.50, 1.0],
-      [0.58, 0.72],
-      [0.80, 0.72],
-      [0.87, 1.0],
-      [1.0, 1.0],
-    ]);
+    // 1 = flower in the left third while above water, 0 = centred underwater
+    // (plain smoothsteps keep the edges clean — a steep track key would overshoot)
+    const shiftK = 1 - smoothstep(0.44, 0.52, su) * (1 - smoothstep(0.86, 0.94, su));
     const zScale = aspect < 1.0 ? clamp(0.92 / aspect, 1, 2.15) : 1;
     const shift = 2.15 * wide * shiftK;
     const targetX = fx + shift + pointer.x * 0.3;
@@ -1156,12 +1241,13 @@ export class BlueFlowerScene {
     // how far under the surface the lens is (smoothed so the dive is a wash, not a cut)
     const camH = this.camPos.y - WATER_Y;
     const underT = smoothstep(0.18, -0.55, camH);
-    this.under = active ? damp(this.under, underT, 9.0, dt) : underT;
+    this.under = active && dt > 0 ? damp(this.under, underT, 9.0, dt) : underT;
     const under = clamp(this.under, 0, 1);
     const dry = 1 - under;
 
-    // bloom opens early so the flower is open for the orbit and the dive
-    const openBase = smoothstep(0.02, 0.36, su);
+    // the flower opens through the orbit and macro push, finishing just as the
+    // camera slips under the surface so the petals unfold on both sides of the water
+    const openBase = smoothstep(0.03, 0.52, su);
     const breathe = 0.025 * Math.sin(time * 0.9) + pointer.x * 0.025;
     const uOpen = clamp(openBase * 0.94 + 0.06 + breathe * openBase * 2.0, 0, 1.08);
     this.uOpen = uOpen;
@@ -1173,15 +1259,17 @@ export class BlueFlowerScene {
     this.petalMat.uniforms.uOpacity.value = weight;
     this.mirrorMat.uniforms.uTime.value = time;
     this.mirrorMat.uniforms.uOpen.value = uOpen;
-    this.mirrorMat.uniforms.uOpacity.value = weight * (1 - under);
+    // the mirrored bloom stays softly visible underwater — the flower unfolding
+    // on the underside of the surface as seen from below
+    this.mirrorMat.uniforms.uOpacity.value = weight * (1 - under * 0.38);
     this.stemMat.uniforms.uTime.value = time;
     this.stemMat.uniforms.uOpacity.value = weight;
     this.mirrorStemMat.uniforms.uTime.value = time;
-    this.mirrorStemMat.uniforms.uOpacity.value = weight * 0.55 * (1 - under);
+    this.mirrorStemMat.uniforms.uOpacity.value = weight * 0.55 * (1 - under * 0.45);
     this.podMat.uniforms.uTime.value = time;
     this.podMat.uniforms.uOpacity.value = weight;
     this.podMirrorMat.uniforms.uTime.value = time;
-    this.podMirrorMat.uniforms.uOpacity.value = weight * 0.5 * (1 - under);
+    this.podMirrorMat.uniforms.uOpacity.value = weight * 0.5 * (1 - under * 0.35);
     this.poolMat.uniforms.uTime.value = time;
     this.poolMat.uniforms.uOpacity.value = weight * (1 - under * 0.78);
     this.poolMat.uniforms.uOpen.value = openBase;
@@ -1234,6 +1322,39 @@ export class BlueFlowerScene {
       b.group.position.z = b.baseZ + Math.cos(time * 0.42 + b.phase) * 0.12;
       b.group.rotation.z = Math.sin(time * 0.55 + b.phase) * 0.05;
       b.bud.rotation.y += dt * 0.06;
+    }
+
+    // fish only exist in the underwater pass
+    const fishVis = under * weight;
+    this.fishMat.opacity = fishVis;
+    const showFish = fishVis > 0.015;
+    for (const f of this.fish) {
+      f.g.visible = showFish;
+      if (!showFish) continue;
+      const s = f.school;
+      const th = f.phase + time * s.speed * s.dir;
+      const rx = s.rx * f.radK;
+      const rz = s.rz * f.radK;
+      const dx = -Math.sin(th) * rx * s.dir;
+      const dz = Math.cos(th) * rz * s.dir;
+      const bob = Math.sin(time * 0.7 + f.phase * 2.6) * 0.16;
+      f.g.position.set(
+        s.cx + Math.cos(th) * rx,
+        s.cy + f.yOff + bob,
+        s.cz + Math.sin(th) * rz,
+      );
+      f.g.rotation.set(0, Math.atan2(-dz, dx), Math.sin(time * 0.9 + f.phase) * 0.09);
+      // ease fish down when they drift right up to the lens so nothing huge
+      // ever blocks the bloom
+      const near = Math.hypot(
+        f.g.position.x - this.camPos.x,
+        f.g.position.y - this.camPos.y,
+        f.g.position.z - this.camPos.z,
+      );
+      const nearK = clamp((near - 1.1) / 2.1, 0.16, 1);
+      const sz = f.size * nearK * (0.9 + 0.1 * Math.sin(time * 0.5 + f.phase));
+      f.g.scale.set(sz, sz, sz);
+      f.tail.rotation.y = Math.sin(time * f.wig + f.wigPh) * 0.6;
     }
 
     for (const sp of this.bokeh) {

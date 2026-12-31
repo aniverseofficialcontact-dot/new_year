@@ -354,10 +354,12 @@ body[data-phase='film'] .chrome {
   opacity: 1;
   transform: none;
 }
-body.is-idle .chrome {
+body.is-idle .chrome,
+body.is-counting .chrome {
   opacity: 0;
 }
-body.is-idle .chrome > * {
+body.is-idle .chrome > *,
+body.is-counting .chrome > * {
   pointer-events: none;
 }
 body[data-phase='intro'] .chrome,
@@ -445,13 +447,23 @@ body.is-rotating .chrome > * {
   outline-offset: 3px;
 }
 .chip--icon {
-  width: 38px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   justify-content: center;
+  border-color: rgba(255, 236, 214, 0.12);
+  background: rgba(9, 7, 20, 0.26);
+  color: rgba(247, 238, 226, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.chip--icon:hover {
+  color: var(--ink);
+  background: rgba(255, 207, 156, 0.12);
 }
 .chip--icon .icon {
-  width: 17px;
-  height: 17px;
+  width: 12px;
+  height: 12px;
 }
 .chip--icon[aria-pressed='false'] .icon--shrink {
   display: none;
@@ -459,49 +471,57 @@ body.is-rotating .chrome > * {
 .chip--icon[aria-pressed='true'] .icon--expand {
   display: none;
 }
-.chip__bars {
-  display: inline-flex;
-  align-items: center;
-  gap: 2.5px;
-  height: 14px;
+
+/* ── 3 · 2 · 1 countdown before the film starts ────────────────────────────── */
+.countdown {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s ease;
 }
-.chip__bars i {
-  display: block;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--gold);
-  transform-origin: 50% 50%;
-  animation: sbar 1.15s ease-in-out infinite;
+body.is-counting .countdown {
+  opacity: 1;
 }
-.chip__bars i:nth-child(1) {
-  height: 6px;
-  animation-delay: -0.3s;
+.countdown__num {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(7rem, min(26vw, 38vh), 18rem);
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: var(--ink-strong);
+  text-shadow:
+    0 0 42px rgba(255, 196, 140, 0.55),
+    0 0 120px rgba(255, 150, 120, 0.35),
+    0 6px 40px rgba(4, 3, 11, 0.55);
+  will-change: transform, opacity;
 }
-.chip__bars i:nth-child(2) {
-  height: 12px;
-  animation-delay: -0.6s;
+body.is-counting .countdown__num {
+  animation: cd-pop 1s var(--ease) both;
 }
-.chip__bars i:nth-child(3) {
-  height: 9px;
-  animation-delay: -0.15s;
-}
-.chip__bars i:nth-child(4) {
-  height: 5px;
-  animation-delay: -0.45s;
-}
-@keyframes sbar {
-  0%,
+@keyframes cd-pop {
+  0% {
+    opacity: 0;
+    transform: scale(1.22);
+    filter: blur(6px);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(0.98);
+  }
   100% {
-    transform: scaleY(0.45);
+    opacity: 0;
+    transform: scale(0.86);
+    filter: blur(2px);
   }
-  50% {
-    transform: scaleY(1);
-  }
-}
-.chip.is-off .chip__bars i {
-  animation: none;
-  transform: scaleY(0.4);
-  background: var(--faint);
 }
 
 /* ── transport ─────────────────────────────────────────────────────────────── */
@@ -634,8 +654,8 @@ body.is-paused .ctrl .icon--pause {
     radial-gradient(95% 90% at 74% 46%, rgba(5, 4, 14, 0) 20%, rgba(5, 4, 14, 0.5) 100%),
     linear-gradient(98deg, rgba(4, 3, 11, 0.94) 0%, rgba(5, 4, 14, 0.86) 32%, rgba(6, 4, 16, 0.52) 60%, rgba(6, 4, 16, 0.16) 100%);
   transition:
-    opacity 1.2s var(--ease),
-    visibility 1.2s;
+    opacity 0.85s var(--ease),
+    visibility 0.85s;
 }
 .intro[hidden] {
   display: none;
@@ -849,65 +869,6 @@ body.is-paused .ctrl .icon--pause {
   color: var(--gold);
 }
 
-.sound-choice {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.62rem;
-  font-weight: 600;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--muted);
-  cursor: pointer;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.sound-choice input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}
-.sound-choice__track {
-  position: relative;
-  display: block;
-  width: 36px;
-  height: 19px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.05);
-  transition:
-    background 0.3s ease,
-    border-color 0.3s ease;
-}
-.sound-choice__track span {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--faint);
-  transition:
-    transform 0.35s var(--ease),
-    background 0.3s ease,
-    box-shadow 0.3s ease;
-}
-.sound-choice input:checked + .sound-choice__track {
-  background: rgba(255, 207, 156, 0.2);
-  border-color: rgba(255, 207, 156, 0.52);
-}
-.sound-choice input:checked + .sound-choice__track span {
-  transform: translateX(17px);
-  background: var(--gold);
-  box-shadow: 0 0 10px rgba(255, 190, 120, 0.85);
-}
-.sound-choice input:focus-visible + .sound-choice__track {
-  outline: 2px solid var(--gold);
-  outline-offset: 3px;
-}
 .intro__foot {
   position: absolute;
   left: calc(var(--safe-l) + var(--pad));
@@ -1328,16 +1289,10 @@ body.is-paused .ctrl .icon--pause {
   .brand__name {
     font-size: 1.35rem;
   }
-  .chip {
-    height: 34px;
-    padding: 0 12px;
-  }
   .chip--icon {
-    width: 34px;
+    width: 28px;
+    height: 28px;
     padding: 0;
-  }
-  .chip__label {
-    display: none;
   }
   .ctrl {
     width: 40px;
@@ -1350,9 +1305,6 @@ body.is-paused .ctrl .icon--pause {
   .intro__actions {
     gap: 14px 20px;
   }
-  .sound-choice__text {
-    font-size: 0.58rem;
-  }
 }
 
 /* short landscape screens: phones turned sideways, small windows */
@@ -1363,11 +1315,9 @@ body.is-paused .ctrl .icon--pause {
   .chrome--bottom {
     padding-bottom: calc(var(--safe-b) + 10px);
   }
-  .chip {
-    height: 33px;
-  }
   .chip--icon {
-    width: 33px;
+    width: 26px;
+    height: 26px;
   }
   .ctrl {
     width: 38px;
@@ -1451,8 +1401,10 @@ body.is-paused .ctrl .icon--pause {
   .rotate__phone,
   .intro__kicker .ornament,
   .end__kicker .ornament,
-  .boot__flower,
-  .chip__bars i {
+  .boot__flower {
     animation: none !important;
+  }
+  body.is-counting .countdown__num {
+    animation: none;
   }
 }
